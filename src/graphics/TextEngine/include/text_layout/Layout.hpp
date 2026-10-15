@@ -463,7 +463,7 @@ void resolveFonts(
 // ---------------------------------------------------------------------------
 
 /**
- * @brief Represents a single shaped glyph produced by HarfBuzz.
+ * @brief Represents a single shaped glyph.
  */
 struct Glyph {
     uint32_t glyphId;            ///< Font-specific glyph ID.
@@ -473,10 +473,8 @@ struct Glyph {
     LayoutUnit yOffset;          ///< The vertical offset of the glyph.
 };
 
-constexpr inline size_t maximumOpenTypeFeatures = 16;
-
 /**
- * @brief Shapes a single font-resolved run with HarfBuzz in a streaming manner.
+ * @brief Shapes a single font-resolved run, using direct ASCII shaping when safe, otherwise HarfBuzz.
  *
  * @param document Complete UTF-32 document source and its document-wide grapheme map.
  * @param textContextRange Context range for determining BeginOfText/EndOfText flags.
@@ -488,11 +486,12 @@ constexpr inline size_t maximumOpenTypeFeatures = 16;
  * @param fontDef Font definition.
  * @param language Optional BCP-47 language tag.
  * @param onGlyph Callback invoked for each shaped glyph.
+ * @param enableAsciiFastPath Allow direct shaping of eligible printable ASCII runs.
  */
 void shapeRun(const DocumentSource& document, CodepointRange textContextRange, CodepointRange runRange,
               const FontDatabase* fontDatabase, const ResolvedFont& run, BiDiLevel level, ScriptTag script,
               const FontDef& fontDef, std::string_view language,
-              function_ref<void(const Glyph&, bool unsafeToBreak)> onGlyph);
+              function_ref<void(const Glyph&, bool unsafeToBreak)> onGlyph, bool enableAsciiFastPath = true);
 
 // ---------------------------------------------------------------------------
 // Step 6: Line breaking
@@ -712,6 +711,8 @@ struct PreparedDocument {
  * @param baseDirections Empty, one-element, or one-per-paragraph direction policies.
  * @param script Explicit script override, or zero for automatic detection.
  * @param language Optional BCP-47 language tag.
+ * @param enableAsciiFastPath Bypass bidi, script detection, fallback, and shaping for eligible ASCII
+ * paragraphs. Disable to use the reference pipeline. Controls and unsupported fonts use the full path.
  * @pre `fontBoundaries.correct()` and `fontBoundaries.count() == fonts.size()`.
  * @pre `baseDirections` is empty, has one element, or has one element per prepared paragraph.
  */
@@ -720,7 +721,8 @@ struct PreparedDocument {
                                                std::span<const FontDef* const> fonts,
                                                BoundaryTable fontBoundaries,
                                                std::span<const BaseDirection> baseDirections = {},
-                                               ScriptTag script = 0, std::string_view language = {});
+                                               ScriptTag script = 0, std::string_view language = {},
+                                               bool enableAsciiFastPath = true);
 
 /**
  * @brief Repeating tab stops measured from each paragraph's base-direction margin.

@@ -54,6 +54,24 @@ inline std::filesystem::path findFontsDirectory() {
  */
 using FontHandle = std::shared_ptr<const detail::FontInstance>;
 
+/** Cached, size-independent eligibility for a direct one-codepoint/one-glyph path.
+ * Keep range-specific checks here so additional simple character ranges can be added later.
+ */
+struct SimpleShapingSupport {
+    bool printableAscii{};
+    bool legacyKerning{};
+    /// Default shaping features touching this range. Explicitly disabling them permits direct shaping.
+    std::vector<OpenTypeTag> defaultFeatures;
+
+    [[nodiscard]] bool supports(const FontDef& definition) const noexcept;
+};
+
+struct SimpleGlyphMetrics {
+    uint32_t glyphId{};
+    /// Advance in the backend's oversampled 26.6 units (before final layout rounding).
+    int32_t advance{};
+};
+
 /**
  * @brief Opaque handles to the currently active FreeType and HarfBuzz font objects.
  *
@@ -71,6 +89,8 @@ struct ActiveFont {
     bool asciiRangePresent{};
     /// Stable process-wide identity of the font instance, for rasterization caches.
     uint64_t instanceId{};
+    /// Cached range/feature checks; null for databases that do not support direct shaping.
+    const SimpleShapingSupport* simpleShaping{};
 };
 
 /**
@@ -126,6 +146,12 @@ public:
     /// @param fontHandle A handle previously returned by resolveFont().
     /// @return Opaque FreeType/HarfBuzz pointers valid until the next activate() call.
     [[nodiscard]] virtual ActiveFont activate(const FontHandle& fontHandle) const       = 0;
+
+    /// Lazily cached printable-ASCII glyphs/advances for this exact size and hinting policy.
+    /// Empty means unsupported. The returned storage lives as long as fontHandle.
+    [[nodiscard]] virtual std::span<const SimpleGlyphMetrics> simpleGlyphs(const FontHandle&) const {
+        return {};
+    }
 
     /// Returns a snapshot of the cache counters for this database.
     [[nodiscard]] virtual FontCacheStats cacheStats() const noexcept                    = 0;

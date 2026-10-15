@@ -619,12 +619,63 @@ struct hb_buffer_deleter {
     }
 };
 
+std::optional<ScriptTag> simpleTextScript(std::u32string_view text) {
+    bool latin = false;
+    for (char32_t cp : text) {
+        if (cp < U' ' || cp > U'~') {
+            return std::nullopt;
+        }
+        latin |= (cp >= U'A' && cp <= U'Z') || (cp >= U'a' && cp <= U'z');
+    }
+    return latin ? HB_SCRIPT_LATIN : HB_SCRIPT_COMMON;
+}
+
+bool simpleScript(ScriptTag script) {
+    return script == 0 || script == HB_SCRIPT_LATIN || script == HB_SCRIPT_COMMON;
+}
+
+void shapeSimpleRun(const DocumentSource& document, CodepointRange range, const ActiveFont& font,
+                    std::span<const SimpleGlyphMetrics> metrics, const FontDef& definition,
+                    function_ref<void(const Glyph&, bool)> onGlyph) {
+    bool kern = font.simpleShaping->legacyKerning;
+    for (const auto& feature : definition.features.first(
+             std::min(definition.features.size(), maximumOpenTypeFeatures))) {
+        if (feature.feature == HB_TAG('k', 'e', 'r', 'n')) {
+            kern = font.simpleShaping->legacyKerning && feature.enabled;
+        }
+    }
+    int32_t previousKern = 0;
+    for (CodepointIndex cp = range.min; cp < range.max; ++cp) {
+        const SimpleGlyphMetrics& glyph = metrics[document.text[cp] - U' '];
+        int32_t nextKern = 0;
+        if (kern && cp + 1 < range.max) {
+            FT_Vector adjustment{};
+            FT_Get_Kerning(static_cast<FT_Face>(font.ftFace), glyph.glyphId,
+                           metrics[document.text[cp + 1] - U' '].glyphId, FT_KERNING_UNFITTED, &adjustment);
+            nextKern = static_cast<int32_t>(adjustment.x);
+        }
+        // Legacy kerning is split across the pair by HarfBuzz, before oversampling
+        // is removed. Preserve both this rounding and its unsafe-to-break boundary.
+        const int32_t left = previousKern - (previousKern >> 1);
+        const int32_t right = nextKern >> 1;
+        onGlyph(Glyph{
+                .glyphId       = glyph.glyphId,
+                .graphemeIndex = cp - range.min,
+                .xAdvance = from26Dot6((glyph.advance + left + right) / int32_t(kHorizontalOversampling)),
+                .xOffset  = from26Dot6(left / int32_t(kHorizontalOversampling)),
+                .yOffset  = kZero,
+            },
+            previousKern != 0);
+        previousKern = nextKern;
+    }
+}
+
 } // namespace
 
 void shapeRun(const DocumentSource& document, CodepointRange textContextRange, CodepointRange runRange,
               const FontDatabase* fontDatabase, const ResolvedFont& run, BiDiLevel level, ScriptTag script,
               const FontDef& fontDef, std::string_view language,
-              function_ref<void(const Glyph&, bool unsafeToBreak)> onGlyph) {
+              function_ref<void(const Glyph&, bool unsafeToBreak)> onGlyph, bool enableAsciiFastPath) {
     const std::u32string_view text = document.text;
     assert(runRange.min >= textContextRange.min && runRange.max <= textContextRange.max);
     assert(textContextRange.max <= text.size());
@@ -659,6 +710,15 @@ void shapeRun(const DocumentSource& document, CodepointRange textContextRange, C
     }
     const FT_Face ftFace = static_cast<FT_Face>(font.ftFace);
     hb_font_t* hbFont    = static_cast<hb_font_t*>(font.hbFont);
+
+    if (enableAsciiFastPath && level % 2 == 0 && simpleScript(script) && font.simpleShaping != nullptr &&
+        font.simpleShaping->supports(fontDef) && simpleTextScript(document.substr(runRange))) {
+        const auto metrics = fontDatabase->simpleGlyphs(run.fontHandle);
+        if (!metrics.empty()) {
+            shapeSimpleRun(document, runRange, font, metrics, fontDef, onGlyph);
+            return;
+        }
+    }
 
     // TODO: Create a HarfBuzz buffer pool
     std::unique_ptr<hb_buffer_t, hb_buffer_deleter> buffer(hb_buffer_create());
@@ -761,36 +821,105 @@ void appendPreparedParagraph(const DocumentSource& document, CodepointRange para
                              std::shared_ptr<const FontDatabase> fontDatabase,
                              std::span<const FontDef* const> fonts, BoundaryTable fontBoundaries,
                              BaseDirection baseDirection, ScriptTag script, std::string_view language,
-                             PreparedDocument& documentResult, PreparedDocument::Paragraph& paragraphResult) {
+                             PreparedDocument& documentResult, PreparedDocument::Paragraph& paragraphResult,
+                             bool enableAsciiFastPath) {
     paragraphRange                    = document.clamp(paragraphRange);
     const GraphemeRange graphemeRange = document.graphemes.toGraphemeRange(paragraphRange);
     const GlyphIndex glyphBase        = static_cast<GlyphIndex>(documentResult.glyphs.size());
     const RunIndex runBase            = static_cast<RunIndex>(documentResult.glyphRuns.size());
-    std::vector<ScriptTag> paragraphScripts(document.graphemes.toGraphemeRange(paragraphRange).distance());
-    detectScripts(document, paragraphRange, paragraphScripts);
+    // Validate everything before emitting output; a rejected candidate leaves no partial runs.
+    // Printable ASCII has only Latin strong characters, so these two policies resolve to level 0.
+    std::array<ResolvedFont, 8> simpleFonts;
+    size_t simpleFontCount    = 0;
+    ScriptTag simpleScriptTag = script;
+    bool simple = enableAsciiFastPath && !paragraphRange.empty() && simpleScript(script) &&
+                  (baseDirection == BaseDirection::DefaultLTR || baseDirection == BaseDirection::LeftToRight) &&
+                  fontDatabase != nullptr;
+    if (simple) {
+        const FontRunIndex first = fontBoundaries.indexOf(paragraphRange.min);
+        const FontRunIndex last = fontBoundaries.indexOf(paragraphRange.max - 1);
+        simple = last - first < simpleFonts.size();
+        for (FontRunIndex i = first; simple && i <= last; ++i) {
+            const FontHandle handle = fontDatabase->resolveFont(*fonts[i]);
+            const ActiveFont active = fontDatabase->activate(handle);
+            if (active.simpleShaping == nullptr || !active.simpleShaping->supports(*fonts[i])) {
+                simple = false;
+                break;
+            }
+            simpleFonts[simpleFontCount++] = { handle, i };
+        }
+        if (simple) {
+            const auto detected = simpleTextScript(document.substr(paragraphRange));
+            simple = detected.has_value();
+            if (simple && script == 0) {
+                simpleScriptTag = *detected;
+            }
+        }
+        if (simple) {
+            for (const auto& font : std::span{ simpleFonts }.first(simpleFontCount)) {
+                if (fontDatabase->simpleGlyphs(font.fontHandle).empty()) {
+                    simple = false;
+                    break;
+                }
+            }
+        }
+    }
+    std::vector<ScriptTag> paragraphScripts;
+    if (!simple) {
+        paragraphScripts.resize(graphemeRange.distance());
+        detectScripts(document, paragraphRange, paragraphScripts);
+    }
+    const auto visitBidi = [&](function_ref<void(CodepointRange, BiDiLevel)> callback) {
+        if (simple) {
+            callback(paragraphRange, 0);
+            return Direction::LeftToRight;
+        }
+        return resolveBidi(document, paragraphRange, baseDirection, callback);
+    };
+    const auto visitScripts = [&](CodepointRange range, BiDiLevel level, std::span<const ScriptTag> scripts,
+                                   function_ref<void(CodepointRange, const ScriptRun&)> callback) {
+        if (simple) {
+            callback(range, ScriptRun{ level, simpleScriptTag });
+        } else {
+            itemizeScripts(document, range, level, script, scripts, callback);
+        }
+    };
+    const auto visitFonts = [&](CodepointRange range, const ScriptRun& run,
+                                 function_ref<void(CodepointRange, const ResolvedFont&)> callback,
+                                 function_ref<void(CodepointRange, char32_t, const ResolvedFont&)> control) {
+        if (simple) {
+            for (const auto& font : std::span{ simpleFonts }.first(simpleFontCount)) {
+                const auto bounds = fontBoundaries.rangeOf(font.fontRunIndex);
+                callback({ std::max(bounds.min, range.min), std::min(bounds.max, range.max) }, font);
+            }
+        } else {
+            resolveFonts(document, range, run, fontDatabase.get(), fonts, fontBoundaries, callback, control);
+        }
+    };
 
     for (GraphemeIndex localG = 0; localG < graphemeRange.distance(); ++localG) {
         const GraphemeIndex globalG         = graphemeRange.min + localG;
         const CodepointRange codepointRange = document.graphemes.codepointRangeForGrapheme(globalG);
         documentResult.graphemes[globalG].trimmableWhitespace =
-            isTrimmableWhitespace(document.text, codepointRange);
+            simple ? document.text[codepointRange.min] == U' '
+                   : isTrimmableWhitespace(document.text, codepointRange);
     }
 
-    const Direction resolvedBaseDirection = resolveBidi(
-        document, paragraphRange, baseDirection, [&](CodepointRange bidiRange, BiDiLevel bidiLevel) {
-            const CodepointIndex localBidiMin    = bidiRange.min - paragraphRange.min;
-            const CodepointIndex localBidiMax    = bidiRange.max - paragraphRange.min;
+    const Direction resolvedBaseDirection = visitBidi(
+        [&](CodepointRange bidiRange, BiDiLevel bidiLevel) {
             const GraphemeIndex localGraphemeMin = document.graphemes.toGrapheme(bidiRange.min);
             const GraphemeIndex localGraphemeMax = document.graphemes.toGrapheme(bidiRange.max - 1) + 1;
-            const std::span<const ScriptTag> bidiScripts{ paragraphScripts.data() +
-                                                              (localGraphemeMin - graphemeRange.min),
-                                                          localGraphemeMax - localGraphemeMin };
+            const std::span<const ScriptTag> bidiScripts =
+                simple ? std::span<const ScriptTag>{}
+                       : std::span<const ScriptTag>{ paragraphScripts.data() +
+                                                         (localGraphemeMin - graphemeRange.min),
+                                                     localGraphemeMax - localGraphemeMin };
 
-            itemizeScripts(
-                document, bidiRange, bidiLevel, script, bidiScripts,
+            visitScripts(
+                bidiRange, bidiLevel, bidiScripts,
                 [&](CodepointRange scriptRange, const ScriptRun& scriptRun) {
-                    resolveFonts(
-                        document, scriptRange, scriptRun, fontDatabase.get(), fonts, fontBoundaries,
+                    visitFonts(
+                        scriptRange, scriptRun,
                         [&](CodepointRange fontRange, const ResolvedFont& resolvedFont) {
                             const GraphemeIndex graphemeMin = document.graphemes.toGrapheme(fontRange.min);
                             const GraphemeIndex graphemeMax =
@@ -831,18 +960,25 @@ void appendPreparedParagraph(const DocumentSource& document, CodepointRange para
                                 pendingGlyph.reset();
                             };
 
-                            shapeRun(document, paragraphRange, fontRange, fontDatabase.get(), resolvedFont,
-                                     bidiLevel, scriptRun.script, fontDef, language,
-                                     [&](const Glyph& sourceGlyph, bool unsafeToBreak) {
-                                         if (pendingGlyph &&
-                                             pendingGlyph->first.graphemeIndex != sourceGlyph.graphemeIndex) {
-                                             emitPending(true, true);
-                                         }
-                                         if (pendingGlyph) {
-                                             emitPending(false, true);
-                                         }
-                                         pendingGlyph = std::pair{ sourceGlyph, unsafeToBreak };
-                                     });
+                            const auto receiveGlyph = [&](const Glyph& sourceGlyph, bool unsafeToBreak) {
+                                if (pendingGlyph &&
+                                    pendingGlyph->first.graphemeIndex != sourceGlyph.graphemeIndex) {
+                                    emitPending(true, true);
+                                }
+                                if (pendingGlyph) {
+                                    emitPending(false, true);
+                                }
+                                pendingGlyph = std::pair{ sourceGlyph, unsafeToBreak };
+                            };
+                            if (simple) {
+                                const ActiveFont active = fontDatabase->activate(resolvedFont.fontHandle);
+                                shapeSimpleRun(document, fontRange, active,
+                                               fontDatabase->simpleGlyphs(resolvedFont.fontHandle), fontDef,
+                                               receiveGlyph);
+                            } else {
+                                shapeRun(document, paragraphRange, fontRange, fontDatabase.get(), resolvedFont,
+                                         bidiLevel, scriptRun.script, fontDef, language, receiveGlyph, false);
+                            }
                             emitPending(true, false);
                             if (pen < kZero) {
                                 for (GlyphIndex i = glyphMin; i < documentResult.glyphs.size(); ++i) {
@@ -904,7 +1040,7 @@ PreparedDocument prepareDocument(const DocumentSource& document,
                                  std::shared_ptr<const FontDatabase> fontDatabase,
                                  std::span<const FontDef* const> fonts, BoundaryTable fontBoundaries,
                                  std::span<const BaseDirection> baseDirections, ScriptTag script,
-                                 std::string_view language) {
+                                 std::string_view language, bool enableAsciiFastPath) {
     struct SegmentedParagraph {
         CodepointRange range;
         ParagraphSeparatorKind separator;
@@ -975,7 +1111,8 @@ PreparedDocument prepareDocument(const DocumentSource& document,
                                language.empty() ? nullptr : std::string(language).c_str());
         }
         appendPreparedParagraph(document, segment.range, result.fontDatabase, fonts, fontBoundaries,
-                                direction, script, language, result, result.paragraphs.back());
+                                direction, script, language, result, result.paragraphs.back(),
+                                enableAsciiFastPath);
     }
 
     LayoutUnit currentSum = kZero;

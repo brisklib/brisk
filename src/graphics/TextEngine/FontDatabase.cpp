@@ -31,6 +31,34 @@
 
 namespace Brisk::TextEngine {
 
+bool SimpleShapingSupport::supports(const FontDef& definition) const noexcept {
+    if (!printableAscii) {
+        return false;
+    }
+    const auto features =
+        definition.features.first(std::min(definition.features.size(), maximumOpenTypeFeatures));
+    // HarfBuzz applies the last value of duplicate feature tags.
+    const auto enabled = [&](OpenTypeTag tag, bool fallback) {
+        for (size_t i = features.size(); i-- > 0;) {
+            if (features[i].feature == tag) {
+                return features[i].enabled;
+            }
+        }
+        return fallback;
+    };
+    for (const auto& feature : features) {
+        if (feature.feature != HB_TAG('k', 'e', 'r', 'n') && enabled(feature.feature, false)) {
+            return false; // Explicit optional substitutions/positioning require the shaper.
+        }
+    }
+    for (OpenTypeTag feature : defaultFeatures) {
+        if (enabled(feature, true)) {
+            return false;
+        }
+    }
+    return true;
+}
+
 namespace {
 
 static std::string_view freeTypeError(FT_Error err) {
@@ -52,113 +80,121 @@ static bool checkFreeType(std::string_view operation, FT_Error error) {
     return false;
 }
 
-// OpenType features that HarfBuzz enables by default (or that a font
-// commonly ships) and that are capable of changing glyph selection
-// (GSUB) or glyph positioning (GPOS) even for a plain Latin/Common
-// script run:
-//
-//   ccmp - glyph composition/decomposition
-//   liga - standard ligatures (fi, fl, ffi, ...)
-//   clig - contextual ligatures
-//   rlig - required ligatures
-//   calt - contextual alternates
-//   rclt - required contextual alternates
-//   locl - localized forms
-//   kern - pair kerning (GPOS)
-//   mark - mark-to-base attachment
-//   mkmk - mark-to-mark attachment
-//   curs - cursive attachment
-//   dist - minimum distance adjustment
-//   rvrn - required variation alternates (variable fonts)
-//
-// Presence of ANY of these for the "latn" or "DFLT" script is treated
-// as disqualifying, regardless of whether it actually touches an
-// ASCII glyph. This is deliberately conservative: a false negative
-// (falling back to full HarfBuzz shaping unnecessarily) just costs
-// some CPU. A false positive (wrongly taking the fast path) would
-// produce a visible, hard-to-diagnose shaping bug. Given the huge
-// asymmetry in cost, we always round down to "not safe" when unsure.
-inline constexpr std::array<const char*, 13> shapingSensitiveFeatures = {
-    "ccmp", "liga", "clig", "rlig", "calt", "rclt", "locl", "kern", "mark", "mkmk", "curs", "dist", "rvrn",
-};
-
-inline bool tableHasFeatureForScript(hb_face_t* hbFace, hb_tag_t tableTag, hb_tag_t featureTag) {
-    static constexpr hb_tag_t scriptsToCheck[] = {
-        HB_TAG('l', 'a', 't', 'n'),
-        HB_TAG('D', 'F', 'L', 'T'),
+// Probe once at registration, never per string. Unknown shaping mechanisms and variable
+// feature substitutions deliberately fall back. All language systems are examined, so the
+// cached result is independent of the caller's language and the process default language.
+SimpleShapingSupport simpleShapingSupport(FT_Face face) {
+    SimpleShapingSupport result;
+    if (!FT_IS_SCALABLE(face) || FT_HAS_MULTIPLE_MASTERS(face) || face->charmap == nullptr ||
+        face->charmap->encoding != FT_ENCODING_UNICODE) {
+        return result;
+    }
+    std::unique_ptr<hb_face_t, decltype(&hb_face_destroy)> hbFace(hb_ft_face_create_referenced(face),
+                                                              hb_face_destroy);
+    const auto hasTable = [&](hb_tag_t tag) {
+        hb_blob_t* blob    = hb_face_reference_table(hbFace.get(), tag);
+        const bool present = hb_blob_get_length(blob) != 0;
+        hb_blob_destroy(blob);
+        return present;
     };
-
-    for (hb_tag_t scriptTag : scriptsToCheck) {
-        unsigned int scriptIndex = 0;
-        if (!hb_ot_layout_table_find_script(hbFace, tableTag, scriptTag, &scriptIndex)) {
-            continue; // font has no entry for this script in this table
-        }
-
-        // Check the script's default LangSys (what an unlabeled ASCII
-        // run resolves to — we don't have a specific BCP-47 language
-        // tag at the text-classification stage).
-        unsigned int featureIndex = 0;
-        if (hb_ot_layout_language_find_feature(hbFace, tableTag, scriptIndex,
-                                               HB_OT_LAYOUT_DEFAULT_LANGUAGE_INDEX, featureTag,
-                                               &featureIndex)) {
-            return true;
+    for (const auto tag : { HB_TAG('m', 'o', 'r', 'x'), HB_TAG('m', 'o', 'r', 't'),
+                           HB_TAG('k', 'e', 'r', 'x'), HB_TAG('t', 'r', 'a', 'k'),
+                           HB_TAG('S', 'i', 'l', 'f') }) {
+        if (hasTable(tag)) {
+            return result;
         }
     }
-    return false;
-}
-
-// Legacy pre-OpenType TrueType 'kern' table. HarfBuzz uses it as a
-// kerning fallback when GPOS has no applicable pair-kerning lookups.
-// If it exists and is non-empty, ASCII pair spacing may still be
-// adjusted even though no GPOS feature fired.
-inline bool hasLegacyKernTable(FT_Face ftFace) {
-    if (!FT_HAS_KERNING(ftFace)) {
-        return false;
+    // Only ordinary Microsoft horizontal format-0 kern is equivalent in FT and HB.
+    if (hasTable(HB_TAG('k', 'e', 'r', 'n'))) {
+        hb_blob_t* blob = hb_face_reference_table(hbFace.get(), HB_TAG('k', 'e', 'r', 'n'));
+        unsigned length = 0;
+        const auto* data = reinterpret_cast<const uint8_t*>(hb_blob_get_data(blob, &length));
+        const bool plain = length >= 18 && data[0] == 0 && data[1] == 0 && data[2] == 0 &&
+                           data[3] == 1 && data[4] == 0 && data[5] == 0 && data[8] == 0 && data[9] == 1 &&
+                           ((unsigned(data[6]) << 8) | data[7]) == length - 4 &&
+                           18u + 6u * ((unsigned(data[10]) << 8) | data[11]) <= length;
+        hb_blob_destroy(blob);
+        if (!plain || !FT_HAS_KERNING(face) || hasTable(HB_OT_TAG_GPOS)) {
+            return result;
+        }
+        result.legacyKerning = true;
     }
 
-    FT_ULong len = 0;
-    // Passing a null buffer makes FreeType just report the table
-    // length without copying data.
-    FT_Error err = FT_Load_Sfnt_Table(ftFace, FT_MAKE_TAG('k', 'e', 'r', 'n'), 0, nullptr, &len);
-    if (!checkFreeType("FT_Load_Sfnt_Table", err)) {
-        return false;
+    std::unique_ptr<hb_set_t, decltype(&hb_set_destroy)> glyphs(hb_set_create(), hb_set_destroy);
+    for (char32_t cp = U' '; cp <= U'~'; ++cp) {
+        const FT_UInt glyph = FT_Get_Char_Index(face, cp);
+        if (glyph == 0 || hb_ot_layout_get_glyph_class(hbFace.get(), glyph) == HB_OT_LAYOUT_GLYPH_CLASS_MARK) {
+            return result;
+        }
+        hb_set_add(glyphs.get(), glyph);
     }
-    return len > 0;
-}
-
-// Returns true if it is safe to render ASCII text (0x20-0x7E) for
-// `ftFace` using a direct cmap+advance path (one glyph per codepoint,
-// hmtx advance) instead of full HarfBuzz shaping. Call this ONCE per
-// loaded font (cache the bool alongside the font object); do not call
-// per-frame or per-string.
-inline bool isAsciiFastShapingSafe(FT_Face ftFace) {
-    if (ftFace == nullptr) {
-        return false;
-    }
-
-    if (hasLegacyKernTable(ftFace)) {
-        return false;
-    }
-
-    // hb_ft_face_create_referenced keeps its own refcount on ftFace;
-    // it does not take ownership away from FreeType.
-    hb_face_t* hbFace = hb_ft_face_create_referenced(ftFace);
-    if (hbFace == nullptr) {
-        return false;
-    }
-
-    bool sensitiveFeatureFound = false;
-    for (const char* featureStr : shapingSensitiveFeatures) {
-        hb_tag_t featureTag = HB_TAG(featureStr[0], featureStr[1], featureStr[2], featureStr[3]);
-        if (tableHasFeatureForScript(hbFace, HB_OT_TAG_GSUB, featureTag) ||
-            tableHasFeatureForScript(hbFace, HB_OT_TAG_GPOS, featureTag)) {
-            sensitiveFeatureFound = true;
-            break;
+    constexpr std::array defaultFeatures{
+        HB_TAG('c', 'c', 'm', 'p'), HB_TAG('l', 'o', 'c', 'l'), HB_TAG('r', 'l', 'i', 'g'),
+        HB_TAG('l', 'i', 'g', 'a'), HB_TAG('c', 'l', 'i', 'g'), HB_TAG('c', 'a', 'l', 't'),
+        HB_TAG('r', 'c', 'l', 't'), HB_TAG('c', 'u', 'r', 's'), HB_TAG('d', 'i', 's', 't'),
+        HB_TAG('m', 'a', 'r', 'k'), HB_TAG('m', 'k', 'm', 'k'), HB_TAG('r', 'v', 'r', 'n'),
+        HB_TAG('l', 't', 'r', 'a'), HB_TAG('l', 't', 'r', 'm'), HB_TAG('a', 'b', 'v', 'm'),
+        HB_TAG('b', 'l', 'w', 'm'),
+        HB_TAG('r', 'a', 'n', 'd'), HB_TAG('H', 'a', 'r', 'f'), HB_TAG('H', 'A', 'R', 'F'),
+        HB_TAG('B', 'u', 'z', 'z'), HB_TAG('B', 'U', 'Z', 'Z'),
+    };
+    for (hb_tag_t table : { HB_OT_TAG_GSUB, HB_OT_TAG_GPOS }) {
+        const unsigned featureCount =
+            hb_ot_layout_table_get_feature_tags(hbFace.get(), table, 0, nullptr, nullptr);
+        for (unsigned i = 0; table == HB_OT_TAG_GPOS && i < featureCount; ++i) {
+            hb_tag_t tag = 0;
+            unsigned one = 1;
+            hb_ot_layout_table_get_feature_tags(hbFace.get(), table, i, &one, &tag);
+            if (tag == HB_TAG('k', 'e', 'r', 'n')) {
+                return result;
+            }
+        }
+        const unsigned scriptCount =
+            hb_ot_layout_table_get_script_tags(hbFace.get(), table, 0, nullptr, nullptr);
+        for (unsigned script = 0; script < scriptCount; ++script) {
+            const unsigned languages =
+                hb_ot_layout_script_get_language_tags(hbFace.get(), table, script, 0, nullptr, nullptr);
+            for (unsigned l = 0; l <= languages; ++l) {
+                const unsigned language = l == languages ? HB_OT_LAYOUT_DEFAULT_LANGUAGE_INDEX : l;
+                unsigned required = 0;
+                if (hb_ot_layout_language_get_required_feature_index(hbFace.get(), table, script, language,
+                                                                     &required)) {
+                    return result;
+                }
+                unsigned feature = 0;
+                for (hb_tag_t tag : defaultFeatures) {
+                    if (!hb_ot_layout_language_find_feature(hbFace.get(), table, script, language, tag,
+                                                           &feature)) {
+                        continue;
+                    }
+                    const unsigned count =
+                        hb_ot_layout_feature_get_lookups(hbFace.get(), table, feature, 0, nullptr, nullptr);
+                    for (unsigned i = 0; i < count; ++i) {
+                        unsigned lookup = 0, one = 1;
+                        hb_ot_layout_feature_get_lookups(hbFace.get(), table, feature, i, &one, &lookup);
+                        std::unique_ptr<hb_set_t, decltype(&hb_set_destroy)> input(hb_set_create(),
+                                                                                hb_set_destroy);
+                        hb_ot_layout_lookup_collect_glyphs(hbFace.get(), table, lookup, nullptr, input.get(),
+                                                           nullptr, nullptr);
+                        hb_set_intersect(input.get(), glyphs.get());
+                        if (!hb_set_is_empty(input.get())) {
+                            if (tag == HB_TAG('r', 'l', 'i', 'g') || tag == HB_TAG('r', 'c', 'l', 't') ||
+                                tag == HB_TAG('r', 'v', 'r', 'n')) {
+                                return result;
+                            }
+                            result.defaultFeatures.push_back(tag);
+                            break;
+                        }
+                    }
+                }
+            }
         }
     }
-
-    hb_face_destroy(hbFace);
-    return !sensitiveFeatureFound;
+    std::sort(result.defaultFeatures.begin(), result.defaultFeatures.end());
+    result.defaultFeatures.erase(std::unique(result.defaultFeatures.begin(), result.defaultFeatures.end()),
+                                 result.defaultFeatures.end());
+    result.printableAscii = true;
+    return result;
 }
 
 constexpr Range<char32_t> kAsciiRange{ 0x20, 0x7F }; // 0x7F is exclusive
@@ -254,7 +290,7 @@ struct FontFileRecord {
     uint32_t dataHash{};
     bool italic{};
     uint16_t weight{};
-    bool asciiFastShapingSafe{};
+    std::shared_ptr<const SimpleShapingSupport> simpleShaping;
     bool asciiRangePresent{};
 
     struct VariationAxis {
@@ -356,6 +392,8 @@ public:
     FT_Int32 loadFlags{};
     bool asciiRangePresent{};
     uint64_t instanceId{};
+    std::shared_ptr<const SimpleShapingSupport> simpleShaping;
+    mutable std::unique_ptr<std::array<SimpleGlyphMetrics, 95>> simpleGlyphMetrics;
 
     ~FontInstance() {
         if (face != nullptr && face->activeSize == ftSize) {
@@ -438,7 +476,7 @@ public:
             m_instanceLookup.erase(found);
         }
 
-        FontHandle handle = createInstance(std::move(face), sizeKey, record->asciiRangePresent);
+        FontHandle handle = createInstance(std::move(face), sizeKey, *record);
         if (!handle) {
             return {};
         }
@@ -464,7 +502,28 @@ public:
         }
         return ActiveFont{ static_cast<void*>(face.ftFace), static_cast<void*>(handle->hbFont),
                            static_cast<int32_t>(handle->loadFlags), handle->asciiRangePresent,
-                           handle->instanceId };
+                           handle->instanceId, handle->simpleShaping.get() };
+    }
+
+    std::span<const SimpleGlyphMetrics> simpleGlyphs(const FontHandle& handle) const override {
+        if (!belongsToThisDatabase(handle) || !handle->simpleShaping->printableAscii) {
+            return {};
+        }
+        if (!handle->simpleGlyphMetrics) {
+            const ActiveFont active = activate(handle);
+            if (active.ftFace == nullptr || active.hbFont == nullptr) {
+                return {};
+            }
+            auto metrics = std::make_unique<std::array<SimpleGlyphMetrics, 95>>();
+            for (size_t i = 0; i < metrics->size(); ++i) {
+                const FT_UInt glyph = FT_Get_Char_Index(static_cast<FT_Face>(active.ftFace), i + U' ');
+                // Use the backend metric accessor once to preserve its exact advance rounding.
+                // No buffers, shape plans, substitutions, or positioning are involved.
+                (*metrics)[i] = { glyph, hb_font_get_glyph_h_advance(handle->hbFont, glyph) };
+            }
+            handle->simpleGlyphMetrics = std::move(metrics);
+        }
+        return *handle->simpleGlyphMetrics;
     }
 
     FontCacheStats cacheStats() const noexcept override {
@@ -542,7 +601,7 @@ public:
                 }
                 checkFreeType("FT_Done_MM_Var", FT_Done_MM_Var(m_libraryOwner->library, mm));
             }
-            record.asciiFastShapingSafe = isAsciiFastShapingSafe(face);
+            record.simpleShaping = std::make_shared<SimpleShapingSupport>(simpleShapingSupport(face));
             record.asciiRangePresent    = fontHasGlyphs(face, kAsciiRange);
             checkFreeType("FT_Done_Face", FT_Done_Face(face));
             ++m_ftDoneFaceCalls;
@@ -740,12 +799,13 @@ public:
     }
 
     FontHandle createInstance(std::shared_ptr<FaceEntry> face, const SizeKey& key,
-                              bool asciiRangePresent) const {
+                              const FontFileRecord& record) const {
         auto instance                = std::make_shared<detail::FontInstance>();
         instance->face               = std::move(face);
         instance->pixels             = key.pixels;
         instance->loadFlags          = key.loadFlags;
-        instance->asciiRangePresent  = asciiRangePresent;
+        instance->asciiRangePresent  = record.asciiRangePresent;
+        instance->simpleShaping      = record.simpleShaping;
         instance->instanceId         = detail::nextFontInstanceId();
         const FT_Error newError = FT_New_Size(instance->face->ftFace, &instance->ftSize);
         if (!checkFreeType("FT_New_Size", newError)) {
@@ -848,7 +908,7 @@ public:
                     }
                     checkFreeType("FT_Done_MM_Var", FT_Done_MM_Var(m_libraryOwner->library, mm));
                 }
-                record.asciiFastShapingSafe = isAsciiFastShapingSafe(face);
+                record.simpleShaping = std::make_shared<SimpleShapingSupport>(simpleShapingSupport(face));
                 record.asciiRangePresent    = fontHasGlyphs(face, kAsciiRange);
                 checkFreeType("FT_Done_Face", FT_Done_Face(face));
                 ++m_ftDoneFaceCalls;

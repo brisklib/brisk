@@ -19,6 +19,7 @@
 #include <algorithm>
 #include <array>
 #include <filesystem>
+#include <fstream>
 #include <memory>
 #include <ranges>
 #include <span>
@@ -27,6 +28,9 @@
 #include <vector>
 
 #include <catch2/catch_all.hpp>
+#include <harfbuzz/hb.h>
+#include <ft2build.h>
+#include FT_FREETYPE_H
 
 #include "TextEngine/include/text_layout/Layout.hpp"
 
@@ -79,7 +83,391 @@ uint32_t scriptTag(std::string_view tag) {
     return TL::fourCCToUint32(tag);
 }
 
+// Keep the original font data/outline/hinting, but edit table-directory entries to
+// exercise small, deterministic shaping policies without depending on system fonts.
+std::vector<std::byte> simpleFontBytes(bool legacyKerning = false, bool keepSubstitutions = false,
+                                      bool requiredFeature = false) {
+    const auto path = TL::detail::findFontsDirectory() / "SourceCodePro-Medium.ttf";
+    std::ifstream stream(path, std::ios::binary | std::ios::ate);
+    REQUIRE(stream.good());
+    std::vector<std::byte> bytes(static_cast<size_t>(stream.tellg()));
+    stream.seekg(0);
+    stream.read(reinterpret_cast<char*>(bytes.data()), bytes.size());
+    REQUIRE(stream.good());
+    const auto read = [&](size_t offset, size_t count) {
+        uint32_t value = 0;
+        for (size_t i = 0; i < count; ++i) {
+            value = (value << 8) | std::to_integer<uint8_t>(bytes[offset + i]);
+        }
+        return value;
+    };
+    const auto write = [&](size_t offset, uint32_t value, size_t count) {
+        for (size_t i = 0; i < count; ++i) {
+            bytes[offset + count - i - 1] = std::byte(value & 255);
+            value >>= 8;
+        }
+    };
+    const uint32_t tables = read(4, 2);
+    for (size_t i = 0; i < tables; ++i) {
+        const size_t entry = 12 + 16 * i;
+        const uint32_t tag = read(entry, 4);
+        if (tag == TL::fourCCToUint32("GSUB")) {
+            if (!keepSubstitutions) {
+                write(entry, TL::fourCCToUint32("test"), 4);
+            } else if (requiredFeature) {
+                const size_t table = read(entry + 8, 4);
+                const size_t scripts = table + read(table + 4, 2);
+                const size_t script = scripts + read(scripts + 6, 2);
+                const size_t language = script + read(script, 2);
+                REQUIRE(read(script, 2) != 0);
+                write(language + 2, 0, 2); // Required feature, regardless of its tag.
+            }
+        }
+        if (tag == TL::fourCCToUint32("GPOS")) {
+            write(entry, TL::fourCCToUint32(legacyKerning ? "kern" : "tes2"), 4);
+            if (legacyKerning) {
+                // Microsoft format-0 horizontal kerning: space/space = -73 font units.
+                // Source Code Pro's space is glyph 1 (verified below after registration).
+                const size_t offset = (bytes.size() + 3) & ~size_t(3);
+                bytes.resize(offset + 24);
+                write(entry + 8, static_cast<uint32_t>(offset), 4);
+                write(entry + 12, 24, 4);
+                write(offset + 2, 1, 2);
+                write(offset + 6, 20, 2);
+                write(offset + 8, 1, 2);
+                write(offset + 10, 1, 2);
+                write(offset + 12, 6, 2);
+                write(offset + 18, 1, 2);
+                write(offset + 20, 1, 2);
+                write(offset + 22, uint16_t(-73), 2);
+            }
+        }
+    }
+    std::vector<std::array<std::byte, 16>> directory(tables);
+    for (size_t i = 0; i < tables; ++i) {
+        std::copy_n(bytes.begin() + 12 + 16 * i, 16, directory[i].begin());
+    }
+    std::ranges::sort(directory);
+    for (size_t i = 0; i < tables; ++i) {
+        std::copy(directory[i].begin(), directory[i].end(), bytes.begin() + 12 + 16 * i);
+    }
+    return bytes;
+}
+
+class CountingFontDatabase final : public TL::FontDatabase {
+public:
+    explicit CountingFontDatabase(std::shared_ptr<TL::FontDatabase> database) : database(std::move(database)) {}
+    std::shared_ptr<TL::FontDatabase> database;
+    mutable size_t simpleRequests{};
+
+    TL::FontHandle resolveFont(const TL::FontDef& font) const override { return database->resolveFont(font); }
+    TL::FontHandle resolveFont(std::string_view family, TL::FontStyle style, TL::FontWeight weight,
+                               TL::LayoutUnit size, std::span<const TL::FontVariation> variations,
+                               TL::Hinting hinting) const override {
+        return database->resolveFont(family, style, weight, size, variations, hinting);
+    }
+    TL::ActiveFont activate(const TL::FontHandle& font) const override { return database->activate(font); }
+    TL::FontCacheStats cacheStats() const noexcept override { return database->cacheStats(); }
+    std::span<const TL::SimpleGlyphMetrics> simpleGlyphs(const TL::FontHandle& font) const override {
+        ++simpleRequests;
+        return database->simpleGlyphs(font);
+    }
+    std::vector<std::string> registerFont(std::span<const std::byte> bytes,
+                                         std::optional<size_t> index) override {
+        return database->registerFont(bytes, index);
+    }
+    bool addAlias(std::string_view family, std::string_view alias) override { return database->addAlias(family, alias); }
+    void scanDirectory(const std::filesystem::path& path) override { database->scanDirectory(path); }
+};
+
+void comparePrepared(const TL::PreparedDocument& a, const TL::PreparedDocument& b) {
+    CHECK(a.breakOpportunities == b.breakOpportunities);
+    CHECK(a.graphemeAdvancePrefix == b.graphemeAdvancePrefix);
+    REQUIRE(a.graphemes.size() == b.graphemes.size());
+    REQUIRE(a.glyphs.size() == b.glyphs.size());
+    REQUIRE(a.glyphRuns.size() == b.glyphRuns.size());
+    REQUIRE(a.paragraphs.size() == b.paragraphs.size());
+    for (size_t i = 0; i < a.graphemes.size(); ++i) {
+        CAPTURE(i);
+        CHECK(a.graphemeMap.toCodepoint(i) == b.graphemeMap.toCodepoint(i));
+        CHECK(a.graphemes[i].trimmableWhitespace == b.graphemes[i].trimmableWhitespace);
+        CHECK(a.graphemes[i].isTab == b.graphemes[i].isTab);
+        CHECK(a.graphemes[i].isParagraphSeparator == b.graphemes[i].isParagraphSeparator);
+        CHECK(a.graphemes[i].unsafeToBreakAfter == b.graphemes[i].unsafeToBreakAfter);
+    }
+    for (size_t i = 0; i < a.glyphs.size(); ++i) {
+        CAPTURE(i);
+        const auto& x = a.glyphs[i]; const auto& y = b.glyphs[i];
+        CAPTURE(x.xAdvance, y.xAdvance, x.xOffset, y.xOffset);
+        CHECK(std::tie(x.glyphId, x.graphemeIndex, x.xAdvance, x.xOffset, x.yOffset) ==
+              std::tie(y.glyphId, y.graphemeIndex, y.xAdvance, y.xOffset, y.yOffset));
+    }
+    for (size_t i = 0; i < a.glyphRuns.size(); ++i) {
+        const auto& x = a.glyphRuns[i]; const auto& y = b.glyphRuns[i];
+        CHECK(std::tie(x.codepointRange, x.graphemeRange, x.glyphRange, x.fontHandle, x.fontRunIndex,
+                       x.level, x.script, x.verticalAlign, x.metrics.ascent, x.metrics.descent, x.metrics.lineGap) ==
+              std::tie(y.codepointRange, y.graphemeRange, y.glyphRange, y.fontHandle, y.fontRunIndex,
+                       y.level, y.script, y.verticalAlign, y.metrics.ascent, y.metrics.descent, y.metrics.lineGap));
+    }
+    for (size_t i = 0; i < a.paragraphs.size(); ++i) {
+        const auto& x = a.paragraphs[i]; const auto& y = b.paragraphs[i];
+        CHECK(std::tie(x.paragraphRange, x.baseDirection, x.paragraphSeparatorKind, x.graphemeRange,
+                       x.glyphRange, x.glyphRunRange, x.emptyLineMetrics.ascent, x.emptyLineMetrics.descent,
+                       x.emptyLineMetrics.lineGap) ==
+              std::tie(y.paragraphRange, y.baseDirection, y.paragraphSeparatorKind, y.graphemeRange,
+                       y.glyphRange, y.glyphRunRange, y.emptyLineMetrics.ascent, y.emptyLineMetrics.descent,
+                       y.emptyLineMetrics.lineGap));
+    }
+    for (bool anywhere : { false, true }) {
+        for (auto width : { TL::fromFloat(35.f), TL::fromFloat(120.f), TL::kInfinity }) {
+            const auto x = TL::layoutPreparedDocument(a, {}, width, {}, {}, anywhere);
+            const auto y = TL::layoutPreparedDocument(b, {}, width, {}, {}, anywhere);
+            REQUIRE(x.lines.size() == y.lines.size());
+            REQUIRE(x.glyphRuns.size() == y.glyphRuns.size());
+            CHECK(x.horizontalTextBounds == y.horizontalTextBounds);
+            CHECK(x.verticalTextBounds == y.verticalTextBounds);
+            CHECK(x.horizontalTrimmedTextBounds == y.horizontalTrimmedTextBounds);
+            for (size_t i = 0; i < x.lines.size(); ++i) {
+                const auto& l = x.lines[i]; const auto& r = y.lines[i];
+                CHECK(std::tie(l.graphemeRange, l.codepointRange, l.baseDirection, l.glyphRunRange, l.endKind,
+                               l.originX, l.baselineY, l.ascent, l.descent, l.leading, l.width, l.trimmedWidth) ==
+                      std::tie(r.graphemeRange, r.codepointRange, r.baseDirection, r.glyphRunRange, r.endKind,
+                               r.originX, r.baselineY, r.ascent, r.descent, r.leading, r.width, r.trimmedWidth));
+            }
+            for (size_t i = 0; i < x.glyphRuns.size(); ++i) {
+                const auto& l = x.glyphRuns[i]; const auto& r = y.glyphRuns[i];
+                CHECK(std::tie(l.preparedRunIndex, l.glyphRange, l.xOffset, l.yOffset) ==
+                      std::tie(r.preparedRunIndex, r.glyphRange, r.xOffset, r.yOffset));
+            }
+        }
+    }
+}
+
 } // namespace
+
+TEST_CASE("ASCII fast path matches the reference pipeline", "[layout2][ascii]") {
+    const bool legacy = GENERATE(false, true);
+    const auto bytes = simpleFontBytes(legacy);
+    auto backing = TL::createFontDatabase();
+    const auto families = backing->registerFont(bytes);
+    REQUIRE(families.size() == 1);
+    auto database = std::make_shared<CountingFontDatabase>(backing);
+    const std::array<std::string_view, 1> names{ families.front() };
+    TL::FontDef font = makeFont();
+    font.familyNames = names;
+    const bool kernEnabled = GENERATE(false, true);
+    const std::array kernFeature{ TL::OpenTypeFeatureFlag{ TL::fourCCToUint32("kern"), kernEnabled } };
+    font.features = kernFeature;
+    font.fontSize = TL::fromFloat(GENERATE(9.f, 16.f, 23.375f));
+    font.hinting = GENERATE(TL::Hinting::Auto, TL::Hinting::Enable, TL::Hinting::Disable);
+    font.letterSpacing = TL::fromFloat(0.375f);
+    font.wordSpacing = TL::fromFloat(1.125f);
+    font.lineHeight = TL::fromFloat(27.f);
+    font.verticalAlign = TL::fromFloat(2.f);
+    TL::FontDef other = font;
+    other.fontSize += TL::fromFloat(3.25f);
+    const auto handle = database->resolveFont(font);
+    const auto active = database->activate(handle);
+    REQUIRE(active.simpleShaping != nullptr);
+    REQUIRE(active.simpleShaping->supports(font));
+    REQUIRE(active.simpleShaping->legacyKerning == legacy);
+    const auto metrics = backing->simpleGlyphs(handle);
+    REQUIRE(metrics.size() == 95);
+    CHECK(metrics.front().glyphId == 1);
+    const auto stats = backing->cacheStats();
+    const std::array texts{ U"Hello, ASCII! office fi fl ffi -> != AVATAR To Wa 0123456789",
+                           U"  spaced   pairs  ", U"1234 ([{}]) +-=*/!?", U"first\r\n\r\nlast\n",
+                           U"!\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~" };
+    const std::u32string_view text = GENERATE_COPY(from_range(texts));
+    const TL::DocumentSource source(text);
+    CAPTURE(active.simpleShaping->legacyKerning, font.fontSize, font.hinting, text.size());
+    if (active.simpleShaping->legacyKerning) {
+        const auto current = backing->activate(handle);
+        FT_Vector pair{};
+        REQUIRE(FT_Get_Kerning(static_cast<FT_Face>(current.ftFace), 1, 1, FT_KERNING_UNFITTED, &pair) == 0);
+        REQUIRE(pair.x != 0);
+    }
+    const std::array fonts{ &font, &other };
+    const std::array<uint32_t, 3> boundaries{ 0, 3, static_cast<uint32_t>(text.size()) };
+    const auto fast = TL::prepareDocument(source, database, fonts, TL::BoundaryTable{ boundaries }, {}, 0, "en", true);
+    CHECK(database->simpleRequests > 0);
+    database->simpleRequests = 0;
+    const auto slow = TL::prepareDocument(source, database, fonts, TL::BoundaryTable{ boundaries }, {}, 0, "en", false);
+    CHECK(database->simpleRequests == 0);
+    comparePrepared(fast, slow);
+    if (legacy && kernEnabled && text == U"  spaced   pairs  ") {
+        CHECK(std::ranges::any_of(fast.graphemes, [](const auto& flags) { return flags.unsafeToBreakAfter; }));
+    }
+    CHECK(backing->simpleGlyphs(handle).data() == metrics.data());
+    CHECK(backing->activate(backing->resolveFont(other)).simpleShaping == active.simpleShaping);
+    CHECK(backing->cacheStats().sizeInitializations == stats.sizeInitializations + 1);
+    CHECK(backing->cacheStats().ftNewFaceCalls == stats.ftNewFaceCalls);
+}
+
+TEST_CASE("ASCII fast path rejects unsafe shaping and text", "[layout2][ascii]") {
+    const bool required = GENERATE(false, true);
+    const auto bytes = simpleFontBytes(false, required, required);
+    auto backing = TL::createFontDatabase();
+    const auto families = backing->registerFont(bytes);
+    REQUIRE(families.size() == 1);
+    auto database = std::make_shared<CountingFontDatabase>(backing);
+    const std::array<std::string_view, 1> names{ families.front() };
+    TL::FontDef font = makeFont();
+    font.familyNames = names;
+    std::array<TL::OpenTypeFeatureFlag, 1> feature{ TL::OpenTypeFeatureFlag{ TL::fourCCToUint32("liga"), true } };
+    std::u32string_view text = U"ASCII text";
+    TL::BaseDirection direction = TL::BaseDirection::DefaultLTR;
+    uint32_t script = 0;
+    SECTION("optional ligatures") { font.features = feature; }
+    SECTION("OpenType kerning even when disabled") {
+        database = std::make_shared<CountingFontDatabase>(TL::createFontDatabase());
+        database->scanDirectory(TL::detail::findFontsDirectory());
+        font = makeFont();
+        feature[0] = { TL::fourCCToUint32("kern"), false };
+        font.features = feature;
+    }
+    SECTION("missing ASCII coverage") {
+        database->scanDirectory(TL::detail::findFontsDirectory());
+        static const std::array<std::string_view, 2> fallback{ "lucide", "Source Code Pro" };
+        font.familyNames = fallback;
+    }
+    SECTION("non ASCII") { text = U"caf\u00e9 e\u0301 \u05d0"; }
+    SECTION("controls") { text = U"\t\v\f\x7f"; }
+    SECTION("RTL punctuation") { direction = TL::BaseDirection::RightToLeft; text = U"123 ([{}])"; }
+    SECTION("script override") { script = scriptTag("Arab"); }
+    const std::array fonts{ &font };
+    const std::array<uint32_t, 2> boundaries{ 0, static_cast<uint32_t>(text.size()) };
+    const TL::DocumentSource source(text);
+    CAPTURE(required, direction, script, text.size());
+    const auto fast = TL::prepareDocument(source, database, fonts, TL::BoundaryTable{ boundaries },
+                                          std::array{ direction }, script, "tr", true);
+    CHECK(database->simpleRequests == 0);
+    const auto slow = TL::prepareDocument(source, database, fonts, TL::BoundaryTable{ boundaries },
+                                          std::array{ direction }, script, "tr", false);
+    comparePrepared(fast, slow);
+}
+
+TEST_CASE("ASCII shaping caches feature policy and metrics", "[layout2][ascii]") {
+    const auto database = TL::getDefaultFontDatabase();
+    static const std::array<std::string_view, 1> names{ "Source Code Pro" };
+    TL::FontDef font = makeFont();
+    font.familyNames = names;
+    const auto handle = database->resolveFont(font);
+    REQUIRE(handle);
+    const auto active = database->activate(handle);
+    REQUIRE(active.simpleShaping);
+    REQUIRE(active.simpleShaping->printableAscii);
+    // The font's mark positioning touches Latin bases. Conservatively require it disabled,
+    // along with any other default lookups that could consume this character range.
+    std::vector<TL::OpenTypeFeatureFlag> features;
+    for (auto tag : active.simpleShaping->defaultFeatures) {
+        features.push_back({ tag, false });
+    }
+    font.features = features;
+    REQUIRE(active.simpleShaping->supports(font));
+    const TL::DocumentSource source(U"0123456789 office ffi [] AVATAR");
+    const TL::CodepointRange range{ 0, source.codepointCount() };
+    const TL::ResolvedFont run{ handle, 0 };
+    std::vector<TL::Glyph> fast, slow;
+    std::vector<bool> fastUnsafe, slowUnsafe;
+    TL::shapeRun(source, range, range, database.get(), run, 0, scriptTag("Latn"), font, "en",
+                  [&](const TL::Glyph& glyph, bool unsafe) { fast.push_back(glyph); fastUnsafe.push_back(unsafe); }, true);
+    TL::shapeRun(source, range, range, database.get(), run, 0, scriptTag("Latn"), font, "en",
+                  [&](const TL::Glyph& glyph, bool unsafe) { slow.push_back(glyph); slowUnsafe.push_back(unsafe); }, false);
+    REQUIRE(fast.size() == slow.size());
+    CHECK(fastUnsafe == slowUnsafe);
+    for (size_t i = 0; i < fast.size(); ++i) {
+        CHECK(fast[i].glyphId == slow[i].glyphId);
+        CHECK(fast[i].graphemeIndex == slow[i].graphemeIndex);
+        CHECK(fast[i].xAdvance == slow[i].xAdvance);
+        CHECK(fast[i].xOffset == slow[i].xOffset);
+        CHECK(fast[i].yOffset == slow[i].yOffset);
+    }
+    const auto metrics = database->simpleGlyphs(handle);
+    REQUIRE(metrics.size() == 95);
+    TL::FontDef other = font;
+    other.fontSize += TL::fromFloat(4.5f);
+    const auto otherHandle = database->resolveFont(other);
+    REQUIRE(otherHandle);
+    CHECK(database->activate(otherHandle).simpleShaping == active.simpleShaping);
+    REQUIRE(database->simpleGlyphs(otherHandle).size() == 95);
+    CHECK(database->simpleGlyphs(otherHandle).data() != metrics.data());
+    CHECK(database->simpleGlyphs(handle).data() == metrics.data());
+
+    TL::SimpleShapingSupport policy{ .printableAscii = true, .defaultFeatures = { TL::fourCCToUint32("liga") } };
+    const std::array disabled{ TL::OpenTypeFeatureFlag{ TL::fourCCToUint32("liga"), false } };
+    font.features = {};
+    CHECK_FALSE(policy.supports(font));
+    font.features = disabled;
+    CHECK(policy.supports(font));
+    const std::array duplicates{ disabled[0], TL::OpenTypeFeatureFlag{ TL::fourCCToUint32("liga"), true } };
+    font.features = duplicates;
+    CHECK_FALSE(policy.supports(font));
+    const std::array reversed{ duplicates[1], duplicates[0] };
+    font.features = reversed;
+    CHECK(policy.supports(font));
+}
+
+TEST_CASE("Performance: long ASCII Lorem Ipsum shaping", "[performance][cpu][layout2][ascii]") {
+    const auto database = TL::getDefaultFontDatabase();
+    REQUIRE(database);
+
+    static constexpr std::array<std::string_view, 1> families{ "Source Code Pro" };
+    TL::FontDef font = makeFont();
+    font.familyNames = families;
+    font.fontSize    = TL::k24;
+    const auto handle = database->resolveFont(font);
+    REQUIRE(handle);
+    const auto active = database->activate(handle);
+    REQUIRE(active.simpleShaping);
+
+    // Use the bundled font unchanged; explicitly disable any default features that
+    // could affect ASCII, using identical settings for both benchmark paths.
+    std::vector<TL::OpenTypeFeatureFlag> features;
+    for (const auto tag : active.simpleShaping->defaultFeatures) {
+        features.push_back({ tag, false });
+    }
+    REQUIRE(features.size() <= TL::maximumOpenTypeFeatures);
+    font.features = features;
+    REQUIRE(active.simpleShaping->supports(font));
+
+    constexpr std::u32string_view paragraph =
+        U"Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt "
+        U"ut labore et dolore magna aliqua. Ut enim ad minim veniam, quis nostrud exercitation "
+        U"ullamco laboris nisi ut aliquip ex ea commodo consequat. Duis aute irure dolor in "
+        U"reprehenderit in voluptate velit esse cillum dolore eu fugiat nulla pariatur. Excepteur "
+        U"sint occaecat cupidatat non proident, sunt in culpa qui officia deserunt mollit anim id "
+        U"est laborum. ";
+    std::u32string text;
+    text.reserve(paragraph.size() * 32);
+    for (size_t i = 0; i < 32; ++i) {
+        text += paragraph;
+    }
+    REQUIRE(std::ranges::all_of(text, [](char32_t cp) { return cp >= U' ' && cp <= U'~'; }));
+
+    // Keep text construction and grapheme segmentation outside the measured region.
+    // Measure preparation (analysis, font resolution, and shaping), not line layout.
+    const TL::DocumentSource source(text);
+    const std::array fonts{ &font };
+    const std::array<uint32_t, 2> boundaries{ 0, source.codepointCount() };
+    const TL::BoundaryTable fontBoundaries{ boundaries };
+
+    // Warm both paths, including their font/glyph caches, before collecting samples.
+    const auto fast = TL::prepareDocument(source, database, fonts, fontBoundaries, {}, 0, "en", true);
+    const auto slow = TL::prepareDocument(source, database, fonts, fontBoundaries, {}, 0, "en", false);
+    REQUIRE(fast.glyphs.size() == text.size());
+    REQUIRE(fast.glyphs.size() == slow.glyphs.size());
+    REQUIRE(fast.graphemeAdvancePrefix == slow.graphemeAdvancePrefix);
+    INFO("ASCII codepoints: " << text.size());
+
+    BENCHMARK("shape long ASCII Lorem Ipsum: fast path") {
+        return TL::prepareDocument(source, database, fonts, fontBoundaries, {}, 0, "en", true);
+    };
+
+    BENCHMARK("shape long ASCII Lorem Ipsum: reference pipeline") {
+        return TL::prepareDocument(source, database, fonts, fontBoundaries, {}, 0, "en", false);
+    };
+}
 
 TEST_CASE("GraphemeMap::iterate empty text", "[layout2][grapheme]") {
     const TL::GraphemeMap map(U"");
@@ -1252,6 +1640,54 @@ TEST_CASE("shapeRun OpenType features (ligatures)", "[layout2][shape]") {
                  });
 
     REQUIRE(glyphsDisabled.size() == 3);
+}
+
+TEST_CASE("shapeRun preserves negative Arabic mark offsets", "[layout2][shape][arabic]") {
+    const auto database = TL::getDefaultFontDatabase();
+    REQUIRE(database);
+    static constexpr std::array<std::string_view, 1> families{ "Go Noto Kurrent-Regular" };
+    TL::FontDef font = makeFont();
+    font.familyNames = families;
+    font.fontSize    = TL::k24;
+    const TL::FontHandle handle = database->resolveFont(font);
+    REQUIRE(handle);
+
+    const TL::DocumentSource source(U"\u0628\u0650\u0633\u0652\u0645\u0650 \u0627\u0644\u0644\u064e\u0651\u0647\u0650");
+    const TL::CodepointRange range{ 0, source.codepointCount() };
+    std::vector<TL::Glyph> glyphs;
+    TL::shapeRun(source, range, range, database.get(), TL::ResolvedFont{ handle, 0 }, 1,
+                  scriptTag("Arab"), font, "ar", [&](const TL::Glyph& glyph, bool) {
+                      glyphs.push_back(glyph);
+                  });
+
+    const auto active = database->activate(handle);
+    REQUIRE(active.hbFont);
+    std::unique_ptr<hb_buffer_t, decltype(&hb_buffer_destroy)> buffer(hb_buffer_create(), hb_buffer_destroy);
+    hb_buffer_add_utf32(buffer.get(), reinterpret_cast<const uint32_t*>(source.text.data()),
+                        source.codepointCount(), 0, source.codepointCount());
+    hb_buffer_set_script(buffer.get(), HB_SCRIPT_ARABIC);
+    hb_buffer_set_direction(buffer.get(), HB_DIRECTION_RTL);
+    hb_buffer_set_language(buffer.get(), hb_language_from_string("ar", -1));
+    hb_buffer_set_flags(buffer.get(), static_cast<hb_buffer_flags_t>(
+                                         HB_BUFFER_FLAG_REMOVE_DEFAULT_IGNORABLES | HB_BUFFER_FLAG_BOT |
+                                         HB_BUFFER_FLAG_EOT));
+    REQUIRE(hb_shape_full(static_cast<hb_font_t*>(active.hbFont), buffer.get(), nullptr, 0, nullptr));
+
+    unsigned count = 0;
+    const auto* infos = hb_buffer_get_glyph_infos(buffer.get(), &count);
+    const auto* positions = hb_buffer_get_glyph_positions(buffer.get(), nullptr);
+    REQUIRE(glyphs.size() == count);
+    constexpr int32_t oversampling = static_cast<int32_t>(TL::kHorizontalOversampling);
+    bool hasNegativeOffset = false;
+    for (size_t i = 0; i < count; ++i) {
+        CAPTURE(i, positions[i].x_offset);
+        CHECK(glyphs[i].glyphId == infos[i].codepoint);
+        CHECK(glyphs[i].xAdvance == TL::from26Dot6(positions[i].x_advance / oversampling));
+        CHECK(glyphs[i].xOffset == TL::from26Dot6(positions[i].x_offset / oversampling));
+        CHECK(glyphs[i].yOffset == TL::from26Dot6(positions[i].y_offset));
+        hasNegativeOffset |= positions[i].x_offset < 0;
+    }
+    REQUIRE(hasNegativeOffset);
 }
 
 TEST_CASE("getVerticalMetrics returns correct metrics using FreeType", "[layout2][metrics]") {

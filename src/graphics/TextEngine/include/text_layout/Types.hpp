@@ -1,8 +1,8 @@
 #pragma once
 
 #include <cassert>
+#include <cstddef>
 #include <cstdint>
-#include <memory>
 #include <span>
 #include <string_view>
 
@@ -91,6 +91,8 @@ struct OpenTypeFeatureFlag {
     uint32_t feature;
     bool enabled;
 };
+
+constexpr inline size_t maximumOpenTypeFeatures = 16;
 
 enum class FontStyle : uint8_t {
     Normal = 0,
