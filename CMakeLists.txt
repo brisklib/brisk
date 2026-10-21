@@ -48,6 +48,10 @@ if (MSVC)
     add_link_options($<$<NOT:$<CONFIG:Debug>>:-OPT:REF> $<$<NOT:$<CONFIG:Debug>>:-OPT:ICF>)
 endif ()
 
+if (CMAKE_GENERATOR MATCHES "^(Ninja.*|.*Makefiles( JOM)?)$")
+    add_compile_options($<$<CXX_COMPILER_ID:MSVC>:/cgthreads1>)
+endif ()
+
 get_directory_property(BRISK_PARENT_DIR PARENT_DIRECTORY)
 if (NOT BRISK_PARENT_DIR)
     set(BRISK_STANDALONE TRUE)
