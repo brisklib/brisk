@@ -2275,22 +2275,21 @@ void Widget::setRect(Rectangle rect) {
 
 void Widget::reveal() {
     if (m_parent)
-        m_parent->revealChild(this);
+        m_parent->revealRect(rect());
 }
 
-void Widget::revealChild(Widget* child) {
+void Widget::revealRect(Rectangle targetRect) {
     for (Orientation orientation : { Orientation::Horizontal, Orientation::Vertical }) {
         float scrollSize = this->scrollSize(orientation);
         if (scrollSize > 0) {
             Rectangle containerRect = m_rect;
-            Rectangle childRect     = child->rect();
-            int32_t offset          = childRect.p1[+orientation] - containerRect.p1[+orientation];
+            int32_t offset          = targetRect.p1[+orientation] - containerRect.p1[+orientation];
             if (offset < 0) {
                 setScrollOffset(
                     orientation,
                     std::clamp(static_cast<float>(scrollOffset(orientation) + offset), 0.f, scrollSize));
             } else {
-                offset = childRect.p2[+orientation] - containerRect.p2[+orientation];
+                offset = targetRect.p2[+orientation] - containerRect.p2[+orientation];
                 if (offset > 0) {
                     setScrollOffset(
                         orientation,
@@ -2300,8 +2299,8 @@ void Widget::revealChild(Widget* child) {
         }
     }
 
-    if (m_parent)
-        m_parent->revealChild(child);
+    if (m_parent && m_zorder == ZOrder::Normal)
+        m_parent->revealRect(targetRect);
 }
 
 Painter::Painter(PaintFunc painter) : painter(std::move(painter)) {}
