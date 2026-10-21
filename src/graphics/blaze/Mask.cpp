@@ -13,6 +13,8 @@ std::optional<Threads> threads;
 struct StridedData {
     uint8_t* data;
     uint32_t stride;
+    uint32_t width;
+    uint32_t height;
 };
 
 void rasterize(StridedData mask, const IntRect& rasterBounds, const IntRect& pathBounds, const PathTag* tags,
@@ -34,8 +36,16 @@ void rasterize(StridedData mask, const IntRect& rasterBounds, const IntRect& pat
         g, { rasterBounds.MaxX - rasterBounds.MinX, rasterBounds.MaxY - rasterBounds.MinY }, *threads,
         [](int xpos, int xend, int y, int32_t alpha, void* user, const Geometry* geometry) {
             const StridedData* stridedData = reinterpret_cast<const StridedData*>(user);
-            uint8_t* row                   = stridedData->data + y * stridedData->stride + xpos;
-            int len                        = xend - xpos;
+            if (y < 0 || uint32_t(y) >= stridedData->height)
+                return;
+
+            const int start = Max(xpos, 0);
+            const int end   = Min(xend, int(stridedData->width));
+            if (start >= end)
+                return;
+
+            uint8_t* row = stridedData->data + size_t(y) * stridedData->stride + start;
+            int len      = end - start;
             memset(row, alpha, len);
         },
         &mask);
@@ -57,7 +67,8 @@ DenseMask rasterizePath(const Path& path, FillRule fillRule, Rectangle clip) {
     DenseMask result(rasterBounds);
 
     Blaze::rasterize(
-        Blaze::StridedData{ result.line(0), uint32_t(result.stride) },
+        Blaze::StridedData{ result.line(0), uint32_t(result.stride), uint32_t(rasterBounds.width()),
+                            uint32_t(rasterBounds.height()) },
         Blaze::IntRect(rasterBounds.x1, rasterBounds.y1, rasterBounds.width(), rasterBounds.height()),
         Blaze::IntRect(pathBounds.x1, pathBounds.y1, pathBounds.width(), pathBounds.height()),
         reinterpret_cast<const Blaze::PathTag*>(path.elements().data()),
