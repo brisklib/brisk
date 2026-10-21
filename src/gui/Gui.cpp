@@ -2849,7 +2849,7 @@ Widget::properties() noexcept {
         Internal::GuiProp{ &Widget::m_tabSize, 40_px,
                            AffectLayout | AffectFont | AffectPaint | RelativeToFontSize, "tabSize" },
         /* 42 */
-        Internal::GuiProp{ &Widget::m_textAlign, TextAlign::Start, AffectPaint, "textAlign" },
+        Internal::GuiProp{ &Widget::m_textAlign, TextAlign::Start, AffectLayout | AffectPaint, "textAlign" },
         /* 43 */
         Internal::GuiProp{ &Widget::m_textVerticalAlign, TextAlign::Center, AffectPaint,
                            "textVerticalAlign" },

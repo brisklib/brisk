@@ -374,6 +374,46 @@ TEST_CASE("TextEngine renders text outlines as paths", "[text-layout][visual]") 
         Color(248, 249, 252));
 }
 
+TEST_CASE("TextEngine aligns RTL single-line and unbounded layouts", "[text-layout]") {
+    registerTextLayoutVisualFonts();
+
+    const Font font{ "TextLayoutNoto", 24.f };
+    const std::u32string text =
+        U"\u0627\u0644\u0639\u0631\u0628\u064a\u0629 ABC 123 "
+        U"\u0627\u0644\u0639\u0631\u0628\u064a\u0629";
+    const ShapedText singleLine = fonts->shapeText(font, TextWithOptions{ text, TextOptions::SingleLine });
+
+    TextLayoutOptions finiteOptions;
+    finiteOptions.maxLineWidth = 40.f;
+    finiteOptions.alignment    = TextLayoutAlignment::Start;
+    const TextLayout finiteLayout = singleLine.layout(finiteOptions);
+
+    REQUIRE(finiteLayout.lineCount() == 1);
+    CHECK(finiteLayout.bounds().width() > finiteOptions.maxLineWidth);
+    CHECK(finiteLayout.bounds().x1 < 0.f);
+    CHECK(finiteLayout.bounds().x2 == Catch::Approx(finiteOptions.maxLineWidth).margin(0.1f));
+
+    TextLayoutOptions intrinsicOptions;
+    intrinsicOptions.alignment = TextLayoutAlignment::Start;
+    const TextLayout intrinsicLayout = fonts->shapeText(font, TextWithOptions{ text }).layout(intrinsicOptions);
+
+    REQUIRE(intrinsicLayout.lineCount() == 1);
+    CHECK(intrinsicLayout.bounds().x2 == Catch::Approx(0.f).margin(0.1f));
+
+    const ShapedText mixed =
+        fonts->shapeText(font, TextWithOptions{ U"English\n\u0627\u0644\u0639\u0631\u0628\u064a\u0629" });
+    TextLayoutOptions mixedOptions;
+    mixedOptions.maxLineWidth = 200.f;
+    const TextLayout mixedLayout = mixed.layout(mixedOptions);
+
+    REQUIRE(mixedLayout.lineCount() == 2);
+    CHECK(mixedLayout.line(0).direction == TextDirection::LTR);
+    CHECK(mixedLayout.line(1).direction == TextDirection::RTL);
+    CHECK(mixedLayout.caretPosition(mixedLayout.lineBeginning(0)).x == Catch::Approx(0.f).margin(0.1f));
+    CHECK(mixedLayout.caretPosition(mixedLayout.lineBeginning(1)).x ==
+          Catch::Approx(mixedOptions.maxLineWidth).margin(0.1f));
+}
+
 TEST_CASE("TextEngine renders complex arabic text", "[text-layout][visual]") {
     registerTextLayoutVisualFonts();
 

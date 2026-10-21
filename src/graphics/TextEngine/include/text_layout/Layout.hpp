@@ -780,6 +780,7 @@ struct DocumentLayout {
  * @param tabStops Repeating tab-stop configuration used for every paragraph.
  * @param textIndents Empty, one-element, or one-per-paragraph first-line indents.
  * @param allowBreakAnywhere Permit wrapping at any HarfBuzz-safe grapheme boundary.
+ * @param allowSoftWrap Permit optional line breaks at line-break opportunities.
  * @pre `alignments` and `textIndents` are empty, contain one value, or contain one value per paragraph.
  */
 [[nodiscard]] DocumentLayout layoutPreparedDocument(const PreparedDocument& document,
@@ -787,6 +788,15 @@ struct DocumentLayout {
                                                     LayoutUnit maxLineWidth, TabStops tabStops = {},
                                                     std::span<const LayoutUnit> textIndents = {},
                                                     bool allowBreakAnywhere                 = false);
+/**
+ * @brief Lays out a prepared document with optional soft wrapping control.
+ * @param allowSoftWrap Permit optional line breaks at line-break opportunities.
+ */
+[[nodiscard]] DocumentLayout layoutPreparedDocument(const PreparedDocument& document,
+                                                    std::span<const TextAlignment> alignments,
+                                                    LayoutUnit maxLineWidth, TabStops tabStops,
+                                                    std::span<const LayoutUnit> textIndents,
+                                                    bool allowBreakAnywhere, bool allowSoftWrap);
 
 // ---------------------------------------------------------------------------
 // Caret & selection queries

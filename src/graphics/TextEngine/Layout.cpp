@@ -1135,7 +1135,8 @@ class DocumentGreedyLineBreaker {
 public:
     DocumentGreedyLineBreaker(const PreparedDocument& document, std::span<const TextAlignment> alignments,
                               LayoutUnit maxLineWidth, TabStops tabStops,
-                              std::span<const LayoutUnit> textIndents, bool allowBreakAnywhere);
+                              std::span<const LayoutUnit> textIndents, bool allowBreakAnywhere,
+                              bool allowSoftWrap);
 
     [[nodiscard]] DocumentLayout layoutPreparedDocument();
 
@@ -1177,6 +1178,8 @@ private:
     std::span<const LayoutUnit> m_textIndents;
     TabStops m_tabStops;
     bool m_allowBreakAnywhere;
+    bool m_allowSoftWrap;
+    bool m_hasFiniteAlignmentWidth;
     VerticalMetrics m_emptyLineMetrics{};
 
     DocumentLayout m_output;
@@ -1214,10 +1217,11 @@ DocumentGreedyLineBreaker::DocumentGreedyLineBreaker(const PreparedDocument& doc
                                                      std::span<const TextAlignment> alignments,
                                                      LayoutUnit maxLineWidth, TabStops tabStops,
                                                      std::span<const LayoutUnit> textIndents,
-                                                     bool allowBreakAnywhere)
+                                     bool allowBreakAnywhere, bool allowSoftWrap)
     : m_preparedDocument(document), m_alignments(alignments),
       m_maxLineWidth(std::clamp<LayoutUnit>(maxLineWidth, kZero, kLarge)), m_textIndents(textIndents),
-      m_tabStops(tabStops), m_allowBreakAnywhere(allowBreakAnywhere),
+    m_tabStops(tabStops), m_allowBreakAnywhere(allowBreakAnywhere), m_allowSoftWrap(allowSoftWrap),
+    m_hasFiniteAlignmentWidth(maxLineWidth > kZero && maxLineWidth != kInfinity),
       m_resolvedAdvances(document.graphemes.size(), kZero) {
     assert(document.breakOpportunities.size() == document.graphemeMap.codepointCount());
     assert(document.graphemes.size() == document.graphemeMap.graphemeCount());
@@ -1330,7 +1334,7 @@ void DocumentGreedyLineBreaker::appendGrapheme(RunIndex runIndex, GraphemeIndex 
     // A zero width is an explicit alignment-only container. It must not cause wrapping:
     // lines are laid out as if unconstrained, then positioned around x = 0 according to
     // the requested alignment. This is useful for point-anchored text.
-    const bool noWrap = m_maxLineWidth >= kLarge || m_maxLineWidth == kZero;
+    const bool noWrap = !m_allowSoftWrap || m_maxLineWidth >= kLarge || m_maxLineWidth == kZero;
 
     // Step 1: is the boundary immediately before this grapheme cluster a break opportunity?
     // (There is no boundary to consider before the very first grapheme of the paragraph.)
@@ -1520,9 +1524,9 @@ void DocumentGreedyLineBreaker::commitLine(GraphemeIndex cutGrapheme, LineEndKin
 
     LayoutUnit originX          = kZero;
     const LayoutUnit remainingSpace =
-        m_maxLineWidth > trimmedAdvance ? (m_maxLineWidth - trimmedAdvance) : kZero;
+        m_hasFiniteAlignmentWidth ? m_maxLineWidth - trimmedAdvance : kZero;
 
-    if (m_maxLineWidth == kZero) {
+    if (!m_hasFiniteAlignmentWidth) {
         // With no alignment container, place the selected edge/center at x = 0.
         // Use trimmedAdvance consistently with finite-width alignment, so trailing
         // whitespace does not move the visible text anchor.
@@ -1700,8 +1704,16 @@ DocumentLayout layoutPreparedDocument(const PreparedDocument& document,
                                       std::span<const TextAlignment> alignments, LayoutUnit maxLineWidth,
                                       TabStops tabStops, std::span<const LayoutUnit> textIndents,
                                       bool allowBreakAnywhere) {
+    return layoutPreparedDocument(document, alignments, maxLineWidth, tabStops, textIndents,
+                                  allowBreakAnywhere, true);
+}
+
+DocumentLayout layoutPreparedDocument(const PreparedDocument& document,
+                                      std::span<const TextAlignment> alignments, LayoutUnit maxLineWidth,
+                                      TabStops tabStops, std::span<const LayoutUnit> textIndents,
+                                      bool allowBreakAnywhere, bool allowSoftWrap) {
     return DocumentGreedyLineBreaker(document, alignments, maxLineWidth, tabStops, textIndents,
-                                     allowBreakAnywhere)
+                                     allowBreakAnywhere, allowSoftWrap)
         .layoutPreparedDocument();
 }
 

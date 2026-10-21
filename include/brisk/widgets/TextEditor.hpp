@@ -57,6 +57,7 @@ protected:
     CaretAffinity m_caretAffinity = CaretAffinity::Downstream;
     std::optional<float> m_preferredCaretX;
     float m_cachedLayoutWidth = -1.f;
+    TextAlign m_cachedTextAlign = TextAlign::Start;
     Font m_cachedFont{};
 
     double m_blinkTime            = 0.0;

@@ -136,6 +136,42 @@ TEST_CASE("Widget Text aligned and rotated") {
                {}, { 160, 240 });
 }
 
+TEST_CASE("TextEditor RTL hit testing follows aligned layout coordinates") {
+    static bool fontRegistered = false;
+    if (!fontRegistered) {
+        REQUIRE(fonts.has_value());
+        REQUIRE(fonts
+                    ->addFontFromFile(fs::path(PROJECT_SOURCE_DIR) / "resources" / "fonts" /
+                                          "GoNotoKurrent-Regular.ttf",
+                                      "WidgetRTLTest")
+                    .has_value());
+        fontRegistered = true;
+    }
+
+    const std::string arabicText          = utf32ToUtf8(U"\u0627\u0644\u0639\u0631\u0628\u064a\u0629");
+    const size_t arabicCharacterCount = utf8ToUtf32(arabicText).size();
+    auto editor = rcnew TextEditor{
+        text           = arabicText,
+        fontFamily     = "WidgetRTLTest",
+        fontSize       = 24_dpx,
+        minDimensions  = { 240_dpx, 60_dpx },
+        maxDimensions  = { 240_dpx, 60_dpx },
+        textAlign      = TextAlign::Start,
+    };
+
+    InputQueue input;
+    WidgetTree tree(&input);
+    tree.setViewportRectangle({ Point{}, Size{ 320, 100 } });
+    tree.setRoot(rcnew Container{ editor });
+    tree.rescale();
+    tree.update();
+
+    const Rectangle client = editor->clientRect();
+    const float y           = static_cast<float>(client.center().y);
+    CHECK(editor->caretToOffset({ static_cast<float>(client.x2) - 1.f, y }) == 0);
+    CHECK(editor->caretToOffset({ static_cast<float>(client.x1) + 1.f, y }) == arabicCharacterCount);
+}
+
 TEST_CASE("Widget Text autosize and empty") {
     widgetTest("widget-text-autosize",
                rcnew Text{
