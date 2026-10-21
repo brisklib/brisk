@@ -142,6 +142,15 @@ static PointF textOrigin(RectangleF container, const TextLayout& layout, PointF 
     return anchor - PointF{ bounds.x1, bounds.y1 } - PointF(bounds.size()) * alignment;
 }
 
+static PointF textAlignment(const TextLayout& layout, TextAlign horizontal, TextAlign vertical) {
+    float x = toFloatAlign(horizontal);
+    if (horizontal != TextAlign::Center && layout.lineCount() > 0 &&
+        layout.line(0).direction == TextDirection::RTL) {
+        x = 1.f - x;
+    }
+    return { x, toFloatAlign(vertical) };
+}
+
 static bool isWordCharacter(char32_t character) {
     const utf8proc_category_t category = utf8proc_category(character);
     return category >= UTF8PROC_CATEGORY_LU && category <= UTF8PROC_CATEGORY_NO;
@@ -173,7 +182,7 @@ void Text::paint(Canvas& canvas) const {
         const RectangleF inner  = m_clientRect;
         const ColorW color      = m_color.current.multiplyAlpha(m_opacity.current);
         const TextLayout layout = m_cache2->layout;
-        const PointF alignment  = { toFloatAlign(m_textAlign), toFloatAlign(m_textVerticalAlign) };
+        const PointF alignment  = textAlignment(layout, m_textAlign, m_textVerticalAlign);
         const RectangleF container =
             m_rotation == Rotation::NoRotation ? inner : textContainer(inner, m_rotation);
         const PointF origin = textOrigin(container, layout, alignment);
@@ -254,7 +263,7 @@ uint32_t Text::caretToOffset(PointF point) const {
         if (auto inverse = textTransform(inner, m_rotation).invert())
             point = inverse->transform(point);
     }
-    const PointF alignment = { toFloatAlign(m_textAlign), toFloatAlign(m_textVerticalAlign) };
+    const PointF alignment = textAlignment(layout, m_textAlign, m_textVerticalAlign);
     const CaretIndex caret = layout.hitTest(point - textOrigin(container, layout, alignment));
     return m_cache->shapedText.characterFromCaret(caret);
 }
