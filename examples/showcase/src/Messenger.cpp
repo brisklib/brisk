@@ -92,6 +92,8 @@ Rc<Widget> ShowcaseMessenger::build(Rc<Notifications> notifications, Value<bool>
 
         selectedColor = 0x32a852_rgb,
 
+        fontFamily    = "GoNoto,@icons,@emoji",
+
         painter       = Painter(&backgroundPainter),
 
         rcnew VLayout{
