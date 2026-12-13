@@ -1,0 +1,203 @@
+/*
+ * Brisk
+ *
+ * Cross-platform application framework
+ * --------------------------------------------------------------
+ *
+ * Copyright (C) 2025 Brisk Developers
+ *
+ * This file is part of the Brisk library.
+ *
+ * Brisk is dual-licensed under the GNU General Public License, version 2 (GPL-2.0+),
+ * and a commercial license. You may use, modify, and distribute this software under
+ * the terms of the GPL-2.0+ license if you comply with its conditions.
+ *
+ * You should have received a copy of the GNU General Public License along with this program.
+ * If not, see <http://www.gnu.org/licenses/>.
+ *
+ * If you do not wish to be bound by the GPL-2.0+ license, you must purchase a commercial
+ * license. For commercial licensing options, please visit: https://brisklib.com
+ */
+#include <catch2/catch_all.hpp>
+
+#include <array>
+#include <cmath>
+
+#include <brisk/core/Simd.hpp>
+
+#include "Catch2Utils.hpp"
+
+namespace Brisk {
+
+namespace {
+
+template <typename T, size_t N>
+void checkLanes(const Simd<T, N>& value, const std::array<T, N>& expected) {
+    for (size_t i = 0; i < N; ++i) {
+        INFO("lane " << i);
+        CHECK(value[i] == expected[i]);
+    }
+}
+
+// Scalar reference for element-wise clamp, min and max.
+template <typename T, size_t N>
+std::array<T, N> scalarClamp(std::array<T, N> x, std::array<T, N> lo, std::array<T, N> hi) {
+    std::array<T, N> result{};
+    for (size_t i = 0; i < N; ++i)
+        result[i] = std::clamp(x[i], lo[i], hi[i]);
+    return result;
+}
+
+} // namespace
+
+TEST_CASE("Simd construction and element access") {
+    Simd<double, 3> broadcast(2.5);
+    checkLanes(broadcast, std::array<double, 3>{ 2.5, 2.5, 2.5 });
+
+    Simd<double, 3> zero;
+    checkLanes(zero, std::array<double, 3>{ 0., 0., 0. });
+
+    Simd<double, 3> v{ 1., 2., 3. };
+    CHECK(v.front() == 1.);
+    CHECK(v.back() == 3.);
+    v[1] = 5.;
+    checkLanes(v, std::array<double, 3>{ 1., 5., 3. });
+
+    Simd<double, 3> converted(Simd<float, 3>{ 1.f, 2.f, 3.f });
+    checkLanes(converted, std::array<double, 3>{ 1., 2., 3. });
+}
+
+TEST_CASE("Simd read and write round trip") {
+    const std::array<double, 4> source{ -1., 0.5, 2., 8. };
+    Simd<double, 4> v = Simd<double, 4>::read(source.data());
+    checkLanes(v, source);
+
+    std::array<double, 4> out{};
+    v.write(out.data());
+    CHECK(out == source);
+}
+
+TEST_CASE("Simd firstn, lastn and concat") {
+    Simd<double, 4> v{ 1., 2., 3., 4. };
+    checkLanes(v.firstn<2>(), std::array<double, 2>{ 1., 2. });
+    checkLanes(v.lastn<2>(), std::array<double, 2>{ 3., 4. });
+
+    Simd<double, 3> a{ 1., 2., 3. };
+    Simd<double, 2> b{ 4., 5. };
+    checkLanes(concat(a, b), std::array<double, 5>{ 1., 2., 3., 4., 5. });
+}
+
+TEST_CASE("Simd clamp for Simd<double, 3>") {
+    Simd<double, 3> x{ -1., 0.5, 2. };
+    Simd<double, 3> lo{ 0., 0., 0. };
+    Simd<double, 3> hi{ 1., 1., 1. };
+    checkLanes(clamp(x, lo, hi), std::array<double, 3>{ 0., 0.5, 1. });
+
+    // Values already inside the range stay unchanged.
+    Simd<double, 3> inside{ 0.1, 0.2, 0.3 };
+    checkLanes(clamp(inside, lo, hi), std::array<double, 3>{ 0.1, 0.2, 0.3 });
+}
+
+TEST_CASE("Simd clamp for Simd<double, 4>") {
+    Simd<double, 4> x{ -5., 0.25, 7., 3. };
+    Simd<double, 4> lo{ 0., 0., 0., 0. };
+    Simd<double, 4> hi{ 4., 4., 4., 4. };
+    checkLanes(clamp(x, lo, hi), std::array<double, 4>{ 0., 0.25, 4., 3. });
+}
+
+TEST_CASE("Simd clamp for Simd<float, 4>") {
+    Simd<float, 4> x{ -2.f, 0.5f, 9.f, 1.f };
+    Simd<float, 4> lo{ 0.f, 0.f, 0.f, 0.f };
+    Simd<float, 4> hi{ 1.f, 1.f, 1.f, 1.f };
+    checkLanes(clamp(x, lo, hi), std::array<float, 4>{ 0.f, 0.5f, 1.f, 1.f });
+}
+
+TEST_CASE("Simd clamp matches scalar reference over a grid") {
+    int mismatches = 0;
+    for (double a = -2.0; a <= 2.0; a += 0.25) {
+        for (double b = -2.0; b <= 2.0; b += 0.5) {
+            for (double c = -2.0; c <= 2.0; c += 0.75) {
+                std::array<double, 3> x{ a, b, c };
+                std::array<double, 3> lo{ 0., -0.5, 0.25 };
+                std::array<double, 3> hi{ 1., 0.5, 0.75 };
+                Simd<double, 3> result = clamp(Simd<double, 3>(x[0], x[1], x[2]),
+                                               Simd<double, 3>(lo[0], lo[1], lo[2]),
+                                               Simd<double, 3>(hi[0], hi[1], hi[2]));
+                auto expected = scalarClamp(x, lo, hi);
+                for (size_t i = 0; i < 3; ++i)
+                    mismatches += (result[i] != expected[i]);
+            }
+        }
+    }
+    CHECK(mismatches == 0);
+}
+
+TEST_CASE("Simd min and max") {
+    Simd<double, 3> a{ -1., 0.5, 2. };
+    Simd<double, 3> b{ 0., 0.25, 3. };
+    checkLanes(min(a, b), std::array<double, 3>{ -1., 0.25, 2. });
+    checkLanes(max(a, b), std::array<double, 3>{ 0., 0.5, 3. });
+
+    Simd<double, 4> c{ 1., -2., 3., -4. };
+    Simd<double, 4> d{ -1., 2., -3., 4. };
+    checkLanes(min(c, d), std::array<double, 4>{ -1., -2., -3., -4. });
+    checkLanes(max(c, d), std::array<double, 4>{ 1., 2., 3., 4. });
+}
+
+TEST_CASE("Simd arithmetic and comparisons") {
+    Simd<double, 3> a{ 1., 2., 3. };
+    Simd<double, 3> b{ 4., 5., 6. };
+    checkLanes(a + b, std::array<double, 3>{ 5., 7., 9. });
+    checkLanes(b - a, std::array<double, 3>{ 3., 3., 3. });
+    checkLanes(a * Simd<double, 3>(2.), std::array<double, 3>{ 2., 4., 6. });
+    checkLanes(-a, std::array<double, 3>{ -1., -2., -3. });
+
+    CHECK(horizontalAll(lt(a, b)));
+    CHECK(!horizontalAll(gt(a, b)));
+    CHECK(horizontalAny(ge(a, Simd<double, 3>(2.))));
+}
+
+TEST_CASE("Simd select and blend") {
+    Simd<double, 3> a{ 1., 2., 3. };
+    Simd<double, 3> b{ 4., 5., 6. };
+    checkLanes(select(SimdMask<3>{ true, false, true }, a, b), std::array<double, 3>{ 1., 5., 3. });
+    checkLanes(blend<1, 0, 1>(a, b), std::array<double, 3>{ 4., 2., 6. });
+}
+
+TEST_CASE("Simd math functions") {
+    checkLanes(abs(Simd<double, 3>{ -1., 2., -3. }), std::array<double, 3>{ 1., 2., 3. });
+    checkLanes(floor(Simd<double, 3>{ 1.5, -1.5, 2. }), std::array<double, 3>{ 1., -2., 2. });
+    checkLanes(ceil(Simd<double, 3>{ 1.5, -1.5, 2. }), std::array<double, 3>{ 2., -1., 2. });
+    checkLanes(trunc(Simd<double, 3>{ 1.5, -1.5, 2. }), std::array<double, 3>{ 1., -1., 2. });
+    checkLanes(round(Simd<double, 3>{ 1.4, -1.6, 2.5 }), std::array<double, 3>{ 1., -2., 3. });
+    checkLanes(mix(0.5f, Simd<double, 3>{ 0., 2., 4. }, Simd<double, 3>{ 2., 4., 8. }),
+               std::array<double, 3>{ 1., 3., 6. });
+}
+
+TEST_CASE("Simd horizontal reductions") {
+    Simd<double, 3> a{ 3., 1., 2. };
+    CHECK(horizontalMin(a) == 1.);
+    CHECK(horizontalMax(a) == 3.);
+    CHECK(horizontalSum(a) == 6.);
+    CHECK(dot(Simd<double, 3>{ 1., 2., 3. }, Simd<double, 3>{ 4., 5., 6. }) == 32.);
+    CHECK(length(Simd<double, 3>{ 3., 4., 0. }) == 5.);
+}
+
+TEST_CASE("Clamped Simd stored in an aggregate") {
+    // Mirrors Trichromatic, which stores a Simd<double, 3> as a member and is returned by value.
+    struct Holder {
+        Simd<double, 3> value;
+        int tag = 0;
+    };
+    auto makeHolder = [](Simd<double, 3> input) {
+        Holder h;
+        h.value = clamp(input, Simd<double, 3>(0.), Simd<double, 3>(1.));
+        h.tag   = 1;
+        return h;
+    };
+    Holder h = makeHolder(Simd<double, 3>{ -0.5, 0.25, 2. });
+    checkLanes(h.value, std::array<double, 3>{ 0., 0.25, 1. });
+    CHECK(h.tag == 1);
+}
+
+} // namespace Brisk
