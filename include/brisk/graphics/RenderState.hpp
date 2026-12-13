@@ -154,7 +154,10 @@ struct ConstantPerFrame {
     float blueLightFilter;
     float gamma;
     int atlasWidth;
+    int padding;
 };
+
+static_assert(sizeof(ConstantPerFrame) % 16 == 0, "ConstantPerFrame must be 16-byte aligned");
 
 struct RenderState;
 struct RenderStateEx;
