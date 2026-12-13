@@ -98,9 +98,6 @@ Trichromatic Trichromatic::nearestValid() const noexcept {
     return result.clamped();
 }
 
-#if defined(_MSC_VER)
-#pragma optimize("", off) // Temporary: diagnose Windows ARM64 garbage output.
-#endif
 Trichromatic Trichromatic::clamped() const noexcept {
     switch (colorSpace) {
     case ColorSpace::sRGBLinear:
@@ -125,10 +122,6 @@ Trichromatic Trichromatic::clamped() const noexcept {
         BRISK_UNREACHABLE();
     }
 }
-
-#if defined(_MSC_VER)
-#pragma optimize("", on)
-#endif
 
 bool Trichromatic::inGamut() const noexcept {
     switch (colorSpace) {
