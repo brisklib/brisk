@@ -424,10 +424,10 @@ jobs:
         cmake -G"Visual Studio 18 2026" -A ARM64 -S . -B build -DCMAKE_INSTALL_PREFIX=dist -DVCPKG_MANIFEST_MODE=OFF -DVCPKG_TARGET_TRIPLET=%VCPKG_DEFAULT_TRIPLET% -DVCPKG_INSTALLED_DIR=vcpkg_installed -DCMAKE_TOOLCHAIN_FILE=%VCPKG_INSTALLATION_ROOT%/scripts/buildsystems/vcpkg.cmake -DBRISK_WEBGPU=ON -DBRISK_LOG_TO_STDERR=ON -DBRISK_OVERRIDE_D3D_WARP=ON
     - name: Build
       run: |
-        cmake --build build --config RelWithDebInfo --target core_tests graphics_tests
+        cmake --build build --config RelWithDebInfo --target core_tests graphics_tests widgets_tests
     - name: Test
       run: |
-        ctest --test-dir build --build-config RelWithDebInfo --output-on-failure -R "core_autotests|graphics_autotests"
+        ctest --test-dir build --build-config RelWithDebInfo --output-on-failure -R "core_autotests|graphics_autotests|widgets_autotests"
     - name: Upload test artifacts
       if: failure()
       uses: actions/upload-artifact@v7
