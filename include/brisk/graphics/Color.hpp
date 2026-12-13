@@ -253,7 +253,7 @@ struct ColorOf {
      * @return A SIMD vector representing the RGB components.
      */
     constexpr Simd<T, 3> simd_rgb() const noexcept {
-        return Simd<T, 3>{ v[0], v[1], v[2] };
+        return std::bit_cast<Simd<T, 3>>(v);
     }
 
     /**
