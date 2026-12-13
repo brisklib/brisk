@@ -182,6 +182,23 @@ static void debugPrint(const char* label, const Trichromatic& c) {
     std::fflush(stderr);
 }
 
+TEST_CASE("ColorConversionClampKeepsSignedAndCircularComponents") {
+    // Signed Lab-like axes must not be clamped to zero.
+    CHECK_THAT((Trichromatic{ 50., -20., 30., ColorSpace::OKLAB }.convert(ColorSpace::OKLAB,
+                                                                          ColorConversionMode::Clamp)),
+               Catch::Matchers::ColorWithinMatcher(Trichromatic{ 50., -20., 30., ColorSpace::OKLAB }));
+    CHECK_THAT((Trichromatic{ 50., -20., -30., ColorSpace::CIELAB }.convert(ColorSpace::CIELAB,
+                                                                            ColorConversionMode::Clamp)),
+               Catch::Matchers::ColorWithinMatcher(Trichromatic{ 50., -20., -30., ColorSpace::CIELAB }));
+    // Chroma cannot be negative; hue wraps into [0, 360).
+    CHECK_THAT((Trichromatic{ 50., -5., 30., ColorSpace::OKLCH }.convert(ColorSpace::OKLCH,
+                                                                         ColorConversionMode::Clamp)),
+               Catch::Matchers::ColorWithinMatcher(Trichromatic{ 50., 0., 30., ColorSpace::OKLCH }));
+    CHECK_THAT((Trichromatic{ 50., 20., -30., ColorSpace::OKLCH }.convert(ColorSpace::OKLCH,
+                                                                          ColorConversionMode::Clamp)),
+               Catch::Matchers::ColorWithinMatcher(Trichromatic{ 50., 20., 330., ColorSpace::OKLCH }));
+}
+
 TEST_CASE("ColorConversionDebug") {
     const Trichromatic input{ 38.49, 26.4, 270., ColorSpace::OKLCH };
 

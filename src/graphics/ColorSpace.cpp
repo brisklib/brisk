@@ -108,13 +108,13 @@ Trichromatic Trichromatic::clamped() const noexcept {
         return Trichromatic{ clamp(value, Simd<double, 3>(0), Simd<double, 3>(1)), colorSpace };
     case ColorSpace::CIELAB:
     case ColorSpace::OKLAB:
-        return Trichromatic{ clamp(value, Simd<double, 3>(0, DBL_MIN, DBL_MIN),
+        return Trichromatic{ clamp(value, Simd<double, 3>(0, -DBL_MAX, -DBL_MAX),
                                    Simd<double, 3>(100, DBL_MAX, DBL_MAX)),
                              colorSpace };
     case ColorSpace::CIELCH:
     case ColorSpace::OKLCH:
-        return Trichromatic{ wrapHue(clamp(value, Simd<double, 3>(0, DBL_MIN, DBL_MIN),
-                                           Simd<double, 3>(100, DBL_MAX, DBL_MAX))),
+        return Trichromatic{ clamp(wrapHue(value), Simd<double, 3>(0, 0, 0),
+                                   Simd<double, 3>(100, DBL_MAX, 360.0)),
                              colorSpace };
     case ColorSpace::CIEXYZ:
         return Trichromatic{ max(value, Simd<double, 3>(0, 0, 0)), colorSpace };
