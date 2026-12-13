@@ -213,10 +213,7 @@ struct Trichromatic {
         return value[index];
     }
 
-    union {
-        Simd<double, 3> value;
-        std::array<double, 3> array;
-    };
+    Simd<double, 3> value;
 
     ColorSpace colorSpace = ColorSpace::sRGBLinear;
 };
