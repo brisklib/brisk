@@ -72,7 +72,7 @@ concept SimdCompatible = (std::is_floating_point_v<T> || std::is_integral_v<T>) 
  * @tparam N The number of elements in the SIMD array.
  */
 template <SimdCompatible T, size_t N>
-struct alignas(std::bit_ceil(N) * sizeof(T)) Simd {
+struct Simd {
     static_assert(N >= 1 && N <= 16);
 
     /// Default constructor that initializes the SIMD array to zeros.
