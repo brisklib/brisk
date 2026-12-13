@@ -103,7 +103,11 @@ struct Simd {
     template <std::convertible_to<T>... Args>
     constexpr Simd(Args... values) noexcept
         requires(sizeof...(Args) == N)
-        : m_data{ static_cast<T>(values)... } {}
+        : m_data{} {
+        // Assign explicitly so padding elements (bit_ceil(N) > N) are zeroed on all compilers.
+        size_t i = 0;
+        ((m_data[i++] = static_cast<T>(values)), ...);
+    }
 
     /**
      * @brief Broadcast constructor that initializes all elements with the same value.
