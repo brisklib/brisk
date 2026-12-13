@@ -183,6 +183,27 @@ TEST_CASE("Simd horizontal reductions") {
     CHECK(length(Simd<double, 3>{ 3., 4., 0. }) == 5.);
 }
 
+TEST_CASE("Simd horizontalMin and horizontalMax") {
+    CHECK(horizontalMin(Simd<double, 3>{ -5., -1., -3. }) == -5.);
+    CHECK(horizontalMax(Simd<double, 3>{ -5., -1., -3. }) == -1.);
+
+    CHECK(horizontalMin(Simd<double, 4>{ 7., -2., 4., 0. }) == -2.);
+    CHECK(horizontalMax(Simd<double, 4>{ 7., -2., 4., 0. }) == 7.);
+
+    CHECK(horizontalMin(Simd<float, 2>{ 3.f, 3.f }) == 3.f);
+    CHECK(horizontalMax(Simd<float, 2>{ 3.f, 3.f }) == 3.f);
+
+    // The extreme value may be in any lane, including the last one.
+    CHECK(horizontalMin(Simd<double, 3>{ 2., 2., -9. }) == -9.);
+    CHECK(horizontalMax(Simd<double, 3>{ 2., 2., 9. }) == 9.);
+
+    CHECK(horizontalMin(Simd<int32_t, 4>{ 4, -7, 2, 8 }) == -7);
+    CHECK(horizontalMax(Simd<int32_t, 4>{ 4, -7, 2, 8 }) == 8);
+
+    CHECK(horizontalMin(Simd<double, 1>{ 4. }) == 4.);
+    CHECK(horizontalMax(Simd<double, 1>{ 4. }) == 4.);
+}
+
 TEST_CASE("Clamped Simd stored in an aggregate") {
     // Mirrors Trichromatic, which stores a Simd<double, 3> as a member and is returned by value.
     struct Holder {

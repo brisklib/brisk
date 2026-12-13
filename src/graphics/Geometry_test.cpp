@@ -38,6 +38,49 @@ TEST_CASE("Rectangle") {
     CHECK(Rectangle{ 2, 5, 4, 10 }.union_(Rectangle{ 3, 5, 4, 10 }) == Rectangle{ 2, 5, 4, 10 });
 }
 
+TEST_CASE("Rectangle sides and center") {
+    const RectangleF r{ 10.f, 20.f, 50.f, 70.f }; // 40 x 50
+    CHECK(r.width() == 40.f);
+    CHECK(r.height() == 50.f);
+    CHECK(r.shortestSide() == 40.f);
+    CHECK(r.longestSide() == 50.f);
+    CHECK(r.center() == PointF(30.f, 45.f));
+}
+
+TEST_CASE("Rectangle withPadding") {
+    const RectangleF r{ 0.f, 0.f, 100.f, 40.f };
+    CHECK(r.withPadding(2.f) == RectangleF{ 2.f, 2.f, 98.f, 38.f });
+    CHECK(r.withPadding(-1.f) == RectangleF{ -1.f, -1.f, 101.f, 41.f });
+    CHECK(r.withPadding(5.f, 3.f) == RectangleF{ 5.f, 3.f, 95.f, 37.f });
+    CHECK(r.withPadding(1.f, 2.f, 3.f, 4.f) == RectangleF{ 1.f, 2.f, 97.f, 36.f });
+    // Padding is applied symmetrically, so a rectangle padded by -p and then by p is unchanged.
+    CHECK(r.withPadding(-0.5f).withPadding(0.5f) == r);
+}
+
+TEST_CASE("Rectangle alignedRect") {
+    const RectangleF outer{ 0.f, 0.f, 100.f, 50.f };
+    const SizeF inner{ 24.f, 14.f };
+
+    // Left edge, vertically centered.
+    CHECK(outer.alignedRect(inner, PointF(0.f, 0.5f)) == RectangleF{ 0.f, 18.f, 24.f, 32.f });
+    // Right edge, vertically centered.
+    CHECK(outer.alignedRect(inner, PointF(1.f, 0.5f)) == RectangleF{ 76.f, 18.f, 100.f, 32.f });
+    // Both axes centered.
+    CHECK(outer.alignedRect(inner, PointF(0.5f, 0.5f)) == RectangleF{ 38.f, 18.f, 62.f, 32.f });
+    // Width/height overload gives the same result.
+    CHECK(outer.alignedRect(24.f, 14.f, 1.f, 0.5f) == outer.alignedRect(inner, PointF(1.f, 0.5f)));
+}
+
+TEST_CASE("Rectangle alignedRect with a switch-like interpolated value") {
+    // Mirrors switchPainter: a square knob slides across the padded track.
+    const RectangleF track{ 0.f, 0.f, 24.f, 14.f };
+    const RectangleF padded = track.withPadding(2.f); // 20 x 10
+    const float h           = padded.height();
+    CHECK(padded.alignedRect(h, h, 0.f, 0.5f) == RectangleF{ 2.f, 2.f, 12.f, 12.f });
+    CHECK(padded.alignedRect(h, h, 1.f, 0.5f) == RectangleF{ 12.f, 2.f, 22.f, 12.f });
+    CHECK(padded.alignedRect(h, h, 0.5f, 0.5f) == RectangleF{ 7.f, 2.f, 17.f, 12.f });
+}
+
 using Catch::Approx;
 
 TEST_CASE("Polar") {
