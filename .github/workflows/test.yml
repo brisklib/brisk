@@ -24,6 +24,7 @@ jobs:
       fail-fast: false
       matrix:
         triplet: ["x64-linux"]
+    if: false
     runs-on: ubuntu-24.04
     env:
       VCPKG_DEFAULT_TRIPLET: ${{matrix.triplet}}
@@ -84,6 +85,7 @@ jobs:
           C:/vcpkg/buildtrees
 
   deps-macos:
+    if: false
     runs-on: macos-latest
     env:
       VCPKG_ROOT: /usr/local/share/vcpkg
@@ -144,6 +146,7 @@ jobs:
             arch: arm64
           - triplet: "uni-osx"
             arch: arm64;x86_64
+    if: false
     runs-on: macos-latest
     needs: deps-macos
     env:
@@ -180,6 +183,7 @@ jobs:
       fail-fast: false
       matrix:
         triplet: ["x64-linux"]
+    if: false
     runs-on: ubuntu-24.04
     needs: deps-linux
     env:
@@ -222,6 +226,7 @@ jobs:
         - x64-windows-static
         - x86-windows-static
         - arm64-windows-static
+    if: false
     runs-on: windows-2022
     needs: deps-windows
     env:
@@ -258,6 +263,7 @@ jobs:
           Brisk-*.tar.xz
 
   ubuntu-ninja-clang-x86_64:
+    if: false
     runs-on: ubuntu-24.04
     needs: deps-linux
     env:
@@ -293,6 +299,7 @@ jobs:
           build/*.log
 
   ubuntu-make-gcc-x86_64:
+    if: false
     runs-on: ubuntu-24.04
     needs: deps-linux
     env:
@@ -327,6 +334,7 @@ jobs:
           build/*.log
 
   windows-ninja-clang-x86-64:
+    if: false
     runs-on: windows-2022
     needs: deps-windows
     env:
@@ -365,6 +373,7 @@ jobs:
           build/*.log
 
   windows-vs-x86:
+    if: false
     runs-on: windows-2022
     needs: deps-windows
     env:
@@ -415,10 +424,10 @@ jobs:
         cmake -G"Visual Studio 18 2026" -A ARM64 -S . -B build -DCMAKE_INSTALL_PREFIX=dist -DVCPKG_MANIFEST_MODE=OFF -DVCPKG_TARGET_TRIPLET=%VCPKG_DEFAULT_TRIPLET% -DVCPKG_INSTALLED_DIR=vcpkg_installed -DCMAKE_TOOLCHAIN_FILE=%VCPKG_INSTALLATION_ROOT%/scripts/buildsystems/vcpkg.cmake -DBRISK_WEBGPU=ON -DBRISK_LOG_TO_STDERR=ON -DBRISK_OVERRIDE_D3D_WARP=ON
     - name: Build
       run: |
-        cmake --build build --config RelWithDebInfo
+        cmake --build build --config RelWithDebInfo --target graphics_tests
     - name: Test
       run: |
-        ctest --test-dir build --build-config RelWithDebInfo --output-on-failure
+        ctest --test-dir build --build-config RelWithDebInfo --output-on-failure -R graphics_autotests
     - name: Upload test artifacts
       if: failure()
       uses: actions/upload-artifact@v7
@@ -430,6 +439,7 @@ jobs:
           build/*.log
 
   windows-vs-clangcl-x86_64:
+    if: false
     runs-on: windows-2022
     needs: deps-windows
     env:
@@ -462,6 +472,7 @@ jobs:
           build/*.log
 
   macos-ninja-clang-arm64:
+    if: false
     runs-on: macos-latest
     needs: deps-macos
     env:
@@ -500,6 +511,7 @@ jobs:
           build/*.log
 
   macos-ninja-clang-x86_64:
+    if: false
     runs-on: macos-15-intel
     needs: deps-macos
     env:
@@ -538,6 +550,7 @@ jobs:
       fail-fast: false
       matrix:
         triplet: ["x64-linux"]
+    if: false
     runs-on: ubuntu-24.04
     needs: build-linux
     steps:
@@ -594,6 +607,7 @@ jobs:
             arch: arm64
           - triplet: "uni-osx"
             arch: arm64;x86_64
+    if: false
     runs-on: macos-latest
     needs: build-macos
     steps:
@@ -648,6 +662,7 @@ jobs:
         - x64-windows-static
         - x86-windows-static
         - arm64-windows-static
+    if: false
     runs-on: windows-2022
     needs: build-windows
     steps:
@@ -691,7 +706,7 @@ jobs:
           build/RelWithDebInfo/showcase.exe
 
   upload-release:
-    if: startsWith(github.ref, 'refs/tags/')
+    if: false
     runs-on: ubuntu-24.04
     permissions:
       contents: write

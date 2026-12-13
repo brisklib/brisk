@@ -20,6 +20,11 @@
  */
 #include <catch2/catch_all.hpp>
 
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdio>
+
 #include <brisk/core/Reflection.hpp>
 #include <brisk/graphics/ColorSpace.hpp>
 
@@ -168,6 +173,92 @@ TEST_CASE("ColorSpaces") {
                                                                               ColorConversionMode::Nearest)),
                Catch::Matchers::ColorWithinMatcher(
                    Trichromatic{ 0.79200876, 0.52818274, 0., ColorSpace::sRGBGamma }));
+}
+
+static void debugPrint(const char* label, const Trichromatic& c) {
+    std::fprintf(stderr, "[color-debug] %-28s space=%s v=(%.17g, %.17g, %.17g) inGamut=%d nan=%d\n", label,
+                 fmt::to_string(c.colorSpace).c_str(), c[0], c[1], c[2], int(c.inGamut()),
+                 int(std::isnan(c[0]) || std::isnan(c[1]) || std::isnan(c[2])));
+    std::fflush(stderr);
+}
+
+TEST_CASE("ColorConversionDebug") {
+    const Trichromatic input{ 38.49, 26.4, 270., ColorSpace::OKLCH };
+
+    debugPrint("input (OKLCH)", input);
+    Trichromatic raw = input.convert(ColorSpace::sRGBGamma);
+    debugPrint("convert sRGBGamma (raw)", raw);
+    debugPrint("convert None mode", input.convert(ColorSpace::sRGBGamma, ColorConversionMode::None));
+    debugPrint("convert Clamp mode", input.convert(ColorSpace::sRGBGamma, ColorConversionMode::Clamp));
+    debugPrint("convert Nearest mode", input.convert(ColorSpace::sRGBGamma, ColorConversionMode::Nearest));
+    debugPrint("raw.clamped()", raw.clamped());
+    debugPrint("raw.nearestValid()", raw.nearestValid());
+
+    // Scalar reference for clamping the raw components, to compare with the Simd<double,3> path.
+    std::array<double, 3> scalarClamped{ std::clamp(raw[0], 0.0, 1.0), std::clamp(raw[1], 0.0, 1.0),
+                                         std::clamp(raw[2], 0.0, 1.0) };
+    std::fprintf(stderr, "[color-debug] scalar clamp ref        v=(%.17g, %.17g, %.17g)\n", scalarClamped[0],
+                 scalarClamped[1], scalarClamped[2]);
+    CHECK(raw.clamped()[0] == scalarClamped[0]);
+    CHECK(raw.clamped()[1] == scalarClamped[1]);
+    CHECK(raw.clamped()[2] == scalarClamped[2]);
+
+    // Trace the bisection performed by nearestValid().
+    Trichromatic lch = raw.convert(ColorSpace::OKLCH);
+    debugPrint("raw -> OKLCH", lch);
+    double lowest = 0, highest = lch[1];
+    for (int i = 0; i < 12; ++i) {
+        double middle = (lowest + highest) * 0.5;
+        Trichromatic candidate{ lch[0], middle, lch[2], ColorSpace::OKLCH };
+        Trichromatic result = candidate.convert(ColorSpace::sRGBGamma);
+        bool inGamut        = result.inGamut();
+        std::fprintf(stderr, "[color-debug] bisect #%02d chroma=%.17g inGamut=%d v=(%.17g, %.17g, %.17g)\n", i,
+                     middle, int(inGamut), result[0], result[1], result[2]);
+        if (inGamut)
+            lowest = middle;
+        else
+            highest = middle;
+    }
+
+    // Clamp and nearest results must stay in range and must not collapse to black when the input is
+    // not black.
+    for (ColorConversionMode mode : { ColorConversionMode::Clamp, ColorConversionMode::Nearest }) {
+        Trichromatic out = input.convert(ColorSpace::sRGBGamma, mode);
+        CHECK(out.inGamut());
+        CHECK(!(out[0] == 0. && out[1] == 0. && out[2] == 0.));
+    }
+}
+
+TEST_CASE("ColorConversionClampMatchesScalar") {
+    // Compare Simd<double,3> clamping against a scalar reference over a grid of OKLCH colors.
+    int mismatches = 0;
+    int nonBlack   = 0;
+    int total      = 0;
+    for (double L = 0; L <= 100; L += 12.5) {
+        for (double C = 0; C <= 60; C += 6) {
+            for (double H = 0; H < 360; H += 30) {
+                Trichromatic src{ L, C, H, ColorSpace::OKLCH };
+                Trichromatic raw = src.convert(ColorSpace::sRGBGamma);
+                Trichromatic clamped = raw.clamped();
+                std::array<double, 3> ref{ std::clamp(raw[0], 0.0, 1.0), std::clamp(raw[1], 0.0, 1.0),
+                                           std::clamp(raw[2], 0.0, 1.0) };
+                ++total;
+                if (ref[0] != 0. || ref[1] != 0. || ref[2] != 0.)
+                    ++nonBlack;
+                if (clamped[0] != ref[0] || clamped[1] != ref[1] || clamped[2] != ref[2]) {
+                    ++mismatches;
+                    std::fprintf(stderr,
+                                 "[color-debug] MISMATCH OKLCH(L=%g C=%g H=%g) raw=(%.17g, %.17g, %.17g) "
+                                 "simd=(%.17g, %.17g, %.17g) scalar=(%.17g, %.17g, %.17g)\n",
+                                 L, C, H, raw[0], raw[1], raw[2], clamped[0], clamped[1], clamped[2], ref[0],
+                                 ref[1], ref[2]);
+                }
+            }
+        }
+    }
+    std::fprintf(stderr, "[color-debug] clamp grid: total=%d nonBlack=%d mismatches=%d\n", total, nonBlack,
+                 mismatches);
+    CHECK(mismatches == 0);
 }
 
 TEST_CASE("Colorspace Gradients") {
