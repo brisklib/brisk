@@ -89,6 +89,31 @@ BRISK_NOINLINE Simd<float, 2> roundPair(Simd<float, 2> input) {
     return round(input);
 }
 
+BRISK_NOINLINE std::array<float, 2> roundPairWithoutVectorization(const std::array<float, 2>& input) {
+    std::array<float, 2> output{};
+#if defined(_MSC_VER) && !defined(__clang__)
+#pragma loop(no_vector)
+#endif
+    for (size_t i = 0; i < input.size(); ++i)
+        output[i] = std::round(input[i]);
+    return output;
+}
+
+BRISK_NOINLINE float roundScalar(float value) {
+    return std::round(value);
+}
+
+BRISK_NOINLINE std::array<float, 2> roundPairWithScalarCalls(const std::array<float, 2>& input) {
+    std::array<float, 2> output{};
+    for (size_t i = 0; i < input.size(); ++i)
+        output[i] = roundScalar(input[i]);
+    return output;
+}
+
+BRISK_NOINLINE std::array<float, 2> roundPairWithoutLoop(const std::array<float, 2>& input) {
+    return { std::round(input[0]), std::round(input[1]) };
+}
+
 } // namespace
 
 TEST_CASE("Simd construction and element access") {
@@ -324,6 +349,27 @@ TEST_CASE("Simd converted rectangle subtraction probes", "[widget-geometry]") {
     SECTION("materialized pairs and subtraction") {
         checkLanes(high - low, std::array<float, 2>{ 100.f, 40.f });
     }
+    SECTION("compound subtraction of materialized pairs") {
+        Simd<float, 2> result = high;
+        result -= low;
+        checkLanes(result, std::array<float, 2>{ 100.f, 40.f });
+    }
+    SECTION("scalar subtraction packed into a pair") {
+        const Simd<float, 2> result{ high[0] - low[0], high[1] - low[1] };
+        checkLanes(result, std::array<float, 2>{ 100.f, 40.f });
+    }
+    SECTION("direct checks of pair subtraction") {
+        const Simd<float, 2> result = high - low;
+        CHECK(result[0] == 100.f);
+        CHECK(result[1] == 40.f);
+    }
+    SECTION("addition of materialized pairs") {
+        checkLanes(high + low, std::array<float, 2>{ float(2 * offset + 120), 80.f });
+    }
+    SECTION("multiplication of materialized pairs") {
+        checkLanes(high * low,
+                   std::array<float, 2>{ float((offset + 110) * (offset + 10)), 1200.f });
+    }
     SECTION("non-inlined subtraction") {
         checkLanes(subtractPairs(high, low), std::array<float, 2>{ 100.f, 40.f });
     }
@@ -399,6 +445,21 @@ TEST_CASE("Round loops compared with scalar rounding", "[widget-geometry]") {
     }
     SECTION("two floats in a non-inlined Simd round") {
         checkLanes(roundPair(Simd<float, 2>{ value, -value }), std::array<float, 2>{ result, -result });
+    }
+    SECTION("two floats in a loop without MSVC vectorization") {
+        const auto rounded = roundPairWithoutVectorization({ value, -value });
+        CHECK(rounded[0] == result);
+        CHECK(rounded[1] == -result);
+    }
+    SECTION("two floats rounded by non-inlined scalar calls") {
+        const auto rounded = roundPairWithScalarCalls({ value, -value });
+        CHECK(rounded[0] == result);
+        CHECK(rounded[1] == -result);
+    }
+    SECTION("two floats rounded without a loop") {
+        const auto rounded = roundPairWithoutLoop({ value, -value });
+        CHECK(rounded[0] == result);
+        CHECK(rounded[1] == -result);
     }
 }
 
