@@ -56,6 +56,39 @@ BRISK_NOINLINE Simd<float, 2> subtractPairs(Simd<float, 2> high, Simd<float, 2> 
     return high - low;
 }
 
+BRISK_NOINLINE Simd<float, 2> subtractExtracted(const std::array<float, 4>& values) {
+    const Simd<float, 4> corners = Simd<float, 4>::read(values.data());
+    return corners.high() - corners.low();
+}
+
+BRISK_NOINLINE Simd<float, 2> subtractCompound(const std::array<float, 4>& values) {
+    const Simd<float, 4> corners = Simd<float, 4>::read(values.data());
+    Simd<float, 2> result = corners.high();
+    result -= corners.low();
+    return result;
+}
+
+BRISK_NOINLINE Simd<float, 2> subtractScalarLanes(const std::array<float, 4>& values) {
+    return Simd<float, 2>{ values[2] - values[0], values[3] - values[1] };
+}
+
+BRISK_NOINLINE Simd<float, 2> addExtracted(const std::array<float, 4>& values) {
+    const Simd<float, 4> corners = Simd<float, 4>::read(values.data());
+    return corners.high() + corners.low();
+}
+
+template <typename T, size_t N>
+BRISK_NOINLINE std::array<T, N> roundArray(const std::array<T, N>& input) {
+    std::array<T, N> output{};
+    for (size_t i = 0; i < N; ++i)
+        output[i] = std::round(input[i]);
+    return output;
+}
+
+BRISK_NOINLINE Simd<float, 2> roundPair(Simd<float, 2> input) {
+    return round(input);
+}
+
 } // namespace
 
 TEST_CASE("Simd construction and element access") {
@@ -313,6 +346,60 @@ TEST_CASE("Simd rounding at half coordinates", "[widget-geometry]") {
     const Simd<float, 2> rounded = round(Simd<float, 2>{ input, -input });
     CHECK(rounded[0] == expected[index]);
     CHECK(rounded[1] == -expected[index]);
+}
+
+TEST_CASE("Simd rectangle subtraction in isolated functions", "[widget-geometry]") {
+    const int offset = GENERATE(-20, 0, 37);
+    CAPTURE(offset);
+    const std::array<float, 4> values{ float(offset + 10), 20.f, float(offset + 110), 60.f };
+
+    SECTION("operator minus after extraction") {
+        checkLanes(subtractExtracted(values), std::array<float, 2>{ 100.f, 40.f });
+    }
+    SECTION("compound minus after extraction") {
+        checkLanes(subtractCompound(values), std::array<float, 2>{ 100.f, 40.f });
+    }
+    SECTION("scalar subtraction packed into a pair") {
+        checkLanes(subtractScalarLanes(values), std::array<float, 2>{ 100.f, 40.f });
+    }
+    SECTION("operator plus after extraction") {
+        checkLanes(addExtracted(values), std::array<float, 2>{ float(2 * offset + 120), 80.f });
+    }
+}
+
+TEST_CASE("Round loops compared with scalar rounding", "[widget-geometry]") {
+    const int index = GENERATE(0, 1, 2, 3, 4, 5, 6, 7);
+    const float inputs[] = { -60.5f, -2.5f, -0.5f, 0.5f, 2.5f, 60.5f, 1.25f, -1.25f };
+    const float expected[] = { -61.f, -3.f, -1.f, 1.f, 3.f, 61.f, 1.f, -1.f };
+    const float value = inputs[index];
+    const float result = expected[index];
+    CAPTURE(value);
+    CHECK(std::round(value) == result);
+
+    SECTION("one float in an array") {
+        const auto rounded = roundArray(std::array<float, 1>{ value });
+        CHECK(rounded[0] == result);
+    }
+    SECTION("two floats in an array") {
+        const auto rounded = roundArray(std::array<float, 2>{ value, -value });
+        CHECK(rounded[0] == result);
+        CHECK(rounded[1] == -result);
+    }
+    SECTION("four floats in an array") {
+        const auto rounded = roundArray(std::array<float, 4>{ value, -value, value, -value });
+        CHECK(rounded[0] == result);
+        CHECK(rounded[1] == -result);
+        CHECK(rounded[2] == result);
+        CHECK(rounded[3] == -result);
+    }
+    SECTION("two doubles in an array") {
+        const auto rounded = roundArray(std::array<double, 2>{ double(value), -double(value) });
+        CHECK(rounded[0] == double(result));
+        CHECK(rounded[1] == -double(result));
+    }
+    SECTION("two floats in a non-inlined Simd round") {
+        checkLanes(roundPair(Simd<float, 2>{ value, -value }), std::array<float, 2>{ result, -result });
+    }
 }
 
 TEST_CASE("Clamped Simd stored in an aggregate") {
