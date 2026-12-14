@@ -415,7 +415,10 @@ TEST_CASE("Knob geometry from the widget rectangle", "[widget-geometry]") {
     auto knob = rcnew GeometryTestKnob{};
     knob->setRect(rectangles[shape]);
     const RectangleF rect = knob->rect();
-    const PointF center = rect.center().round();
+    const PointF unrounded = rect.center();
+    CHECK(unrounded.x == (rectangles[shape].x1 + rectangles[shape].x2) * 0.5f);
+    CHECK(unrounded.y == (rectangles[shape].y1 + rectangles[shape].y2) * 0.5f);
+    const PointF center = unrounded.round();
     const float radius = rect.shortestSide() * 0.5f;
     CHECK(center.x == centers[shape].x);
     CHECK(center.y == centers[shape].y);

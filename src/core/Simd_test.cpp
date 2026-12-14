@@ -48,6 +48,14 @@ std::array<T, N> scalarClamp(std::array<T, N> x, std::array<T, N> lo, std::array
     return result;
 }
 
+BRISK_NOINLINE Simd<float, 4> convertCorners(Simd<int, 4> corners) {
+    return rescale<float, 1, 1>(corners);
+}
+
+BRISK_NOINLINE Simd<float, 2> subtractPairs(Simd<float, 2> high, Simd<float, 2> low) {
+    return high - low;
+}
+
 } // namespace
 
 TEST_CASE("Simd construction and element access") {
@@ -253,6 +261,58 @@ TEST_CASE("Simd knob center and radius operations", "[widget-geometry]") {
     const Simd<float, 2> origin = center + (-extent) * Simd<float, 2>{ 0.5f, 0.5f };
     checkLanes(concat(origin, origin + extent),
                std::array<float, 4>{ offset + 22.f, 22.f, offset + 82.f, 82.f });
+}
+
+TEST_CASE("Simd converted rectangle subtraction probes", "[widget-geometry]") {
+    const int offset = GENERATE(-20, 0, 37);
+    const int construction = GENERATE(0, 1, 2);
+    CAPTURE(offset, construction);
+    const Simd<int, 4> integers{ offset + 10, 20, offset + 110, 60 };
+
+    Simd<float, 4> corners;
+    if (construction == 0) {
+        corners = rescale<float, 1, 1>(integers);
+    } else if (construction == 1) {
+        corners = convertCorners(integers);
+    } else {
+        corners = Simd<float, 4>{ float(offset + 10), 20.f, float(offset + 110), 60.f };
+    }
+
+    INFO("corners and extracted lanes");
+    checkLanes(corners, std::array<float, 4>{ float(offset + 10), 20.f, float(offset + 110), 60.f });
+    const Simd<float, 2> high = corners.high();
+    const Simd<float, 2> low = corners.low();
+    checkLanes(high, std::array<float, 2>{ float(offset + 110), 60.f });
+    checkLanes(low, std::array<float, 2>{ float(offset + 10), 20.f });
+
+    SECTION("inline extraction and subtraction") {
+        checkLanes(corners.high() - corners.low(), std::array<float, 2>{ 100.f, 40.f });
+    }
+    SECTION("materialized pairs and subtraction") {
+        checkLanes(high - low, std::array<float, 2>{ 100.f, 40.f });
+    }
+    SECTION("non-inlined subtraction") {
+        checkLanes(subtractPairs(high, low), std::array<float, 2>{ 100.f, 40.f });
+    }
+    SECTION("scalar subtraction of extracted lanes") {
+        CHECK(high[0] - low[0] == 100.f);
+        CHECK(high[1] - low[1] == 40.f);
+    }
+    SECTION("reversed pair subtraction") {
+        checkLanes(low - high, std::array<float, 2>{ -100.f, -40.f });
+    }
+}
+
+TEST_CASE("Simd rounding at half coordinates", "[widget-geometry]") {
+    const int index = GENERATE(0, 1, 2, 3, 4, 5, 6, 7);
+    const float inputs[] = { -60.5f, -2.5f, -1.5f, -0.5f, 0.5f, 1.5f, 2.5f, 60.5f };
+    const float expected[] = { -61.f, -3.f, -2.f, -1.f, 1.f, 2.f, 3.f, 61.f };
+    const float input = inputs[index];
+    CAPTURE(input);
+    CHECK(std::round(input) == expected[index]);
+    const Simd<float, 2> rounded = round(Simd<float, 2>{ input, -input });
+    CHECK(rounded[0] == expected[index]);
+    CHECK(rounded[1] == -expected[index]);
 }
 
 TEST_CASE("Clamped Simd stored in an aggregate") {
