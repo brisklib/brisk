@@ -876,15 +876,29 @@ constexpr Simd<T, sizeof...(indices)> shuffle(Simd<T, N> source) noexcept {
  */
 template <typename T, size_t... Nin>
 constexpr Simd<T, (Nin + ...)> concat(const Simd<T, Nin>&... source) noexcept {
-    Simd<T, (Nin + ...)> result{};
-    size_t j = 0;
-    (([&](auto x) {
-         for (size_t i = 0; i < x.size(); ++i) {
-             result[j++] = x[i];
-         }
-     })(source),
-     ...);
-    return result;
+    if constexpr (std::is_same_v<size_constants<Nin...>, size_constants<1, 1>>) {
+        return [](const auto& a, const auto& b) {
+            return Simd<T, 2>{ a[0], b[0] };
+        }(source...);
+    } else if constexpr (std::is_same_v<size_constants<Nin...>, size_constants<2, 2>>) {
+        return [](const auto& a, const auto& b) {
+            return Simd<T, 4>{ a[0], a[1], b[0], b[1] };
+        }(source...);
+    } else if constexpr (std::is_same_v<size_constants<Nin...>, size_constants<3, 1>>) {
+        return [](const auto& a, const auto& b) {
+            return Simd<T, 4>{ a[0], a[1], a[2], b[0] };
+        }(source...);
+    } else {
+        Simd<T, (Nin + ...)> result{};
+        size_t j = 0;
+        (([&](auto x) {
+             for (size_t i = 0; i < x.size(); ++i) {
+                 result[j++] = x[i];
+             }
+         })(source),
+         ...);
+        return result;
+    }
 }
 
 /**

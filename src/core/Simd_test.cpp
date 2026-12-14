@@ -85,6 +85,17 @@ TEST_CASE("Simd firstn, lastn and concat") {
     Simd<double, 3> a{ 1., 2., 3. };
     Simd<double, 2> b{ 4., 5. };
     checkLanes(concat(a, b), std::array<double, 5>{ 1., 2., 3., 4., 5. });
+
+    constexpr auto oneOne = concat(Simd<int, 1>{ 1 }, Simd<int, 1>{ 2 });
+    constexpr auto twoTwo = concat(Simd<int, 2>{ 1, 2 }, Simd<int, 2>{ 3, 4 });
+    constexpr auto threeOne = concat(Simd<int, 3>{ 1, 2, 3 }, Simd<int, 1>{ 4 });
+    static_assert(oneOne[0] == 1 && oneOne[1] == 2);
+    static_assert(twoTwo[0] == 1 && twoTwo[1] == 2 && twoTwo[2] == 3 && twoTwo[3] == 4);
+    static_assert(threeOne[0] == 1 && threeOne[1] == 2 && threeOne[2] == 3 && threeOne[3] == 4);
+
+    checkLanes(concat(Simd<int, 1>{ 1 }, Simd<int, 3>{ 2, 3, 4 }), std::array<int, 4>{ 1, 2, 3, 4 });
+    checkLanes(concat(Simd<int, 1>{ 1 }, Simd<int, 1>{ 2 }, Simd<int, 1>{ 3 }),
+               std::array<int, 3>{ 1, 2, 3 });
 }
 
 TEST_CASE("Simd clamp for Simd<double, 3>") {
