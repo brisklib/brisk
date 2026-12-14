@@ -323,6 +323,151 @@ TEST_CASE("Widget Slider") {
     widgetTest("widget-slider", rcnew Slider{ width = 160_apx, value = 50, minimum = 0, maximum = 100 });
 }
 
+namespace {
+
+class GeometryTestSlider : public Slider {
+public:
+    using Slider::Slider;
+    using Widget::setRect;
+};
+
+class GeometryTestKnob : public Knob {
+public:
+    using Knob::Knob;
+    using Widget::setRect;
+};
+
+} // namespace
+
+TEST_CASE("Slider track and thumb geometry", "[widget-geometry]") {
+    const bool horizontal = GENERATE(true, false);
+    const float scale = GENERATE(1.f, 2.f);
+    const double normalized = GENERATE(0., 0.25, 0.5, 0.75, 1.);
+    CAPTURE(horizontal, scale, normalized);
+    const float oldScale = Brisk::pixelRatio();
+    SCOPE_EXIT { Brisk::pixelRatio() = oldScale; };
+    Brisk::pixelRatio() = scale;
+
+    auto slider = rcnew GeometryTestSlider{ minimum = 0, maximum = 100 };
+    slider->setRect(horizontal ? Rectangle{ 20, 40, 340, 80 } : Rectangle{ 40, 20, 80, 340 });
+    slider->normalizedValue = normalized;
+    CHECK(double(slider->normalizedValue) == Catch::Approx(normalized));
+    CHECK(slider->orientation() == (horizontal ? Orientation::Horizontal : Orientation::Vertical));
+
+    const Rectangle track = slider->trackRect();
+    const int thickness = int(4.f * scale);
+    CHECK(track.x1 == (horizontal ? 20 : 60 - thickness / 2));
+    CHECK(track.y1 == (horizontal ? 60 - thickness / 2 : 20));
+    CHECK(track.x2 == (horizontal ? 340 : 60 + thickness / 2));
+    CHECK(track.y2 == (horizontal ? 60 + thickness / 2 : 340));
+
+    const float diameter = 15.f * scale;
+    const float along = 20.f + (320.f - diameter) * float(horizontal ? normalized : 1. - normalized);
+    const float across = 40.f + (40.f - diameter) * 0.5f;
+    const RectangleF thumb = slider->thumbRect();
+    CHECK(thumb.x1 == Catch::Approx(horizontal ? along : across));
+    CHECK(thumb.y1 == Catch::Approx(horizontal ? across : along));
+    CHECK(thumb.x2 == Catch::Approx((horizontal ? along : across) + diameter));
+    CHECK(thumb.y2 == Catch::Approx((horizontal ? across : along) + diameter));
+}
+
+TEST_CASE("Slider painter draws the thumb at the value", "[widget-geometry][gpu]") {
+    const double normalized = GENERATE(0., 0.5, 1.);
+    CAPTURE(normalized);
+    const float oldScale = Brisk::pixelRatio();
+    SCOPE_EXIT { Brisk::pixelRatio() = oldScale; };
+    Brisk::pixelRatio() = 1.f;
+
+    auto slider = rcnew GeometryTestSlider{ minimum = 0, maximum = 1, borderColor = Palette::white,
+                                            backgroundColor = Palette::transparent };
+    slider->setRect({ 10, 30, 110, 50 });
+    slider->normalizedValue = normalized;
+
+    OffscreenCanvas offscreen({ 120, 80 }, 1.f);
+    REQUIRE(offscreen.beginPaint());
+    sliderPainter(offscreen.canvas(), *slider);
+    Rc<Image> image = offscreen.endPaint();
+    REQUIRE(image);
+    auto pixels = image->mapRead<ImageFormat::Unknown_U8Gamma>();
+    REQUIRE(pixels.components() == 4);
+    const int x = int(10.f + 85.f * float(normalized) + 7.5f);
+    CHECK(pixels.line(35)[x * 4 + 3] > 200);
+    const int otherX = normalized == 0. ? 102 : 17;
+    CHECK(pixels.line(35)[otherX * 4 + 3] == 0);
+}
+
+TEST_CASE("Knob geometry from the widget rectangle", "[widget-geometry]") {
+    const int shape = GENERATE(0, 1, 2, 3);
+    CAPTURE(shape);
+    const Rectangle rectangles[] = {
+        { 12, 12, 92, 92 }, { 10, 20, 110, 80 }, { 10, 20, 70, 120 }, { 10, 20, 111, 81 },
+    };
+    const PointF centers[] = { { 52.f, 52.f }, { 60.f, 50.f }, { 40.f, 70.f }, { 61.f, 51.f } };
+    const float radii[] = { 40.f, 30.f, 30.f, 30.5f };
+    const RectangleF outerArcs[] = {
+        { 12.f, 12.f, 92.f, 92.f }, { 30.f, 20.f, 90.f, 80.f },
+        { 10.f, 40.f, 70.f, 100.f }, { 30.5f, 20.5f, 91.5f, 81.5f },
+    };
+    const RectangleF innerArcs[] = {
+        { 28.f, 28.f, 76.f, 76.f }, { 42.f, 32.f, 78.f, 68.f },
+        { 22.f, 52.f, 58.f, 88.f }, { 43.f, 33.f, 79.f, 69.f },
+    };
+    auto knob = rcnew GeometryTestKnob{};
+    knob->setRect(rectangles[shape]);
+    const RectangleF rect = knob->rect();
+    const PointF center = rect.center().round();
+    const float radius = rect.shortestSide() * 0.5f;
+    CHECK(center.x == centers[shape].x);
+    CHECK(center.y == centers[shape].y);
+    CHECK(radius == radii[shape]);
+    const RectangleF outer = center.alignedRect(Size(radius * 2), PointF(0.5f, 0.5f));
+    const RectangleF inner = center.alignedRect(Size(radius * 2 * 0.6f), PointF(0.5f, 0.5f));
+    CHECK(outer.x1 == outerArcs[shape].x1);
+    CHECK(outer.y1 == outerArcs[shape].y1);
+    CHECK(outer.x2 == outerArcs[shape].x2);
+    CHECK(outer.y2 == outerArcs[shape].y2);
+    CHECK(inner.x1 == innerArcs[shape].x1);
+    CHECK(inner.y1 == innerArcs[shape].y1);
+    CHECK(inner.x2 == innerArcs[shape].x2);
+    CHECK(inner.y2 == innerArcs[shape].y2);
+}
+
+TEST_CASE("Knob painter draws its ring and selected arc", "[widget-geometry][gpu]") {
+    const double normalized = GENERATE(0., 0.5, 1.);
+    CAPTURE(normalized);
+    const float oldScale = Brisk::pixelRatio();
+    SCOPE_EXIT { Brisk::pixelRatio() = oldScale; };
+    Brisk::pixelRatio() = 1.f;
+
+    auto knob = rcnew GeometryTestKnob{ minimum = 0, maximum = 1, borderColor = Palette::white };
+    knob->setRect({ 12, 12, 92, 92 });
+    knob->normalizedValue = normalized;
+    CHECK(double(knob->normalizedValue) == Catch::Approx(normalized));
+
+    OffscreenCanvas offscreen({ 104, 104 }, 1.f);
+    REQUIRE(offscreen.beginPaint());
+    knobPainter(offscreen.canvas(), *knob);
+    Rc<Image> image = offscreen.endPaint();
+    REQUIRE(image);
+    auto pixels = image->mapRead<ImageFormat::Unknown_U8Gamma>();
+    REQUIRE(pixels.components() == 4);
+    const auto left = pixels.line(52)[20 * 4 + 3];
+    const auto right = pixels.line(52)[84 * 4 + 3];
+    CHECK(pixels.line(52)[52 * 4 + 3] == 0);
+    CHECK(left > 50);
+    CHECK(right > 50);
+    if (normalized == 0.) {
+        CHECK(left < 150);
+        CHECK(right < 150);
+    } else {
+        CHECK(left > 200);
+        if (normalized == 0.5)
+            CHECK(right < 150);
+        else
+            CHECK(right > 200);
+    }
+}
+
 TEST_CASE("Widget Shadow") {
     widgetTest("widget-shadow1",
                rcnew Widget{ dimensions = { 240, 240 }, shadowSize = 8.f, shadowColor = Palette::black,

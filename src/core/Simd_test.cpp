@@ -215,6 +215,46 @@ TEST_CASE("Simd horizontalMin and horizontalMax") {
     CHECK(horizontalMax(Simd<double, 1>{ 4. }) == 4.);
 }
 
+TEST_CASE("Simd rectangle geometry operations", "[widget-geometry]") {
+    const int offset = GENERATE(-20, 0, 37);
+    const float alignment = GENERATE(0.f, 0.25f, 0.5f, 1.f);
+    CAPTURE(offset, alignment);
+
+    const Simd<int, 4> corners{ offset + 10, 20, offset + 110, 60 };
+    const Simd<float, 4> converted = rescale<float, 1, 1>(corners);
+    checkLanes(converted, std::array<float, 4>{ float(offset + 10), 20.f, float(offset + 110), 60.f });
+    checkLanes(converted.low(), std::array<float, 2>{ float(offset + 10), 20.f });
+    checkLanes(converted.high(), std::array<float, 2>{ float(offset + 110), 60.f });
+
+    const Simd<float, 2> size = converted.high() - converted.low();
+    checkLanes(size, std::array<float, 2>{ 100.f, 40.f });
+    CHECK(horizontalMin(size) == 40.f);
+    CHECK(horizontalMax(size) == 100.f);
+
+    const Simd<float, 2> inner{ 15.f, 15.f };
+    const Simd<float, 2> gap = size - inner;
+    checkLanes(gap, std::array<float, 2>{ 85.f, 25.f });
+    const Simd<float, 2> position = converted.low() + gap * Simd<float, 2>{ alignment, 0.5f };
+    const float x = float(offset + 10) + 85.f * alignment;
+    checkLanes(position, std::array<float, 2>{ x, 32.5f });
+    checkLanes(concat(position, position + inner), std::array<float, 4>{ x, 32.5f, x + 15.f, 47.5f });
+}
+
+TEST_CASE("Simd knob center and radius operations", "[widget-geometry]") {
+    const float offset = GENERATE(-30.f, 0.f, 25.f);
+    CAPTURE(offset);
+    const Simd<float, 4> corners{ offset + 12.f, 22.f, offset + 92.f, 82.f };
+    const Simd<float, 2> size = corners.high() - corners.low();
+    checkLanes(size, std::array<float, 2>{ 80.f, 60.f });
+    CHECK(horizontalMin(size) == 60.f);
+    const Simd<float, 2> center = round((corners.low() + corners.high()) * 0.5f);
+    checkLanes(center, std::array<float, 2>{ offset + 52.f, 52.f });
+    const Simd<float, 2> extent{ 60.f, 60.f };
+    const Simd<float, 2> origin = center + (-extent) * Simd<float, 2>{ 0.5f, 0.5f };
+    checkLanes(concat(origin, origin + extent),
+               std::array<float, 4>{ offset + 22.f, 22.f, offset + 82.f, 82.f });
+}
+
 TEST_CASE("Clamped Simd stored in an aggregate") {
     // Mirrors Trichromatic, which stores a Simd<double, 3> as a member and is returned by value.
     struct Holder {

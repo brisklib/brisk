@@ -81,6 +81,38 @@ TEST_CASE("Rectangle alignedRect with a switch-like interpolated value") {
     CHECK(padded.alignedRect(h, h, 0.5f, 0.5f) == RectangleF{ 7.f, 2.f, 17.f, 12.f });
 }
 
+TEST_CASE("Slider and knob geometry at runtime", "[widget-geometry]") {
+    const int offset = GENERATE(-20, 0, 37);
+    const float alignment = GENERATE(0.f, 0.25f, 0.5f, 1.f);
+    CAPTURE(offset, alignment);
+
+    const Rectangle input{ offset + 10, 20, offset + 110, 60 };
+    const RectangleF rect = input;
+    const RectangleF horizontal = rect.alignedRect(15.f, 15.f, alignment, 0.5f);
+    const RectangleF vertical = rect.alignedRect(15.f, 15.f, 0.5f, 1.f - alignment);
+    const float x = float(offset + 10) + 85.f * alignment;
+    const float y = 20.f + 25.f * (1.f - alignment);
+    CHECK(horizontal.x1 == x);
+    CHECK(horizontal.y1 == 32.5f);
+    CHECK(horizontal.x2 == x + 15.f);
+    CHECK(horizontal.y2 == 47.5f);
+    CHECK(vertical.x1 == float(offset) + 52.5f);
+    CHECK(vertical.y1 == y);
+    CHECK(vertical.x2 == float(offset) + 67.5f);
+    CHECK(vertical.y2 == y + 15.f);
+
+    const PointF center = rect.center().round();
+    const float radius = rect.shortestSide() * 0.5f;
+    CHECK(center.x == float(offset + 60));
+    CHECK(center.y == 40.f);
+    CHECK(radius == 20.f);
+    const RectangleF arc = center.alignedRect(Size(radius * 2), PointF(0.5f, 0.5f));
+    CHECK(arc.x1 == float(offset + 40));
+    CHECK(arc.y1 == 20.f);
+    CHECK(arc.x2 == float(offset + 80));
+    CHECK(arc.y2 == 60.f);
+}
+
 using Catch::Approx;
 
 TEST_CASE("Polar") {
