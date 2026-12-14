@@ -389,6 +389,16 @@ constexpr Simd<T, N>& operator-=(Simd<T, N>& lhs, Simd<T, N> rhs) noexcept {
     return lhs;
 }
 
+#if defined(_MSC_VER) && defined(_M_ARM64) && !defined(__clang__)
+namespace SimdInternal {
+// MSVC ARM64 can lose a lane when this subtraction is inlined.
+BRISK_NOINLINE inline Simd<float, 2> subtractFloat2(Simd<float, 2> lhs, Simd<float, 2> rhs) noexcept {
+    lhs -= rhs;
+    return lhs;
+}
+} // namespace SimdInternal
+#endif
+
 /**
  * @brief Subtracts two SIMD objects element-wise.
  *
@@ -400,6 +410,12 @@ constexpr Simd<T, N>& operator-=(Simd<T, N>& lhs, Simd<T, N> rhs) noexcept {
  */
 template <typename T, size_t N>
 constexpr Simd<T, N> operator-(Simd<T, N> lhs, Simd<T, N> rhs) noexcept {
+#if defined(_MSC_VER) && defined(_M_ARM64) && !defined(__clang__)
+    if constexpr (std::is_same_v<T, float> && N == 2) {
+        if (!std::is_constant_evaluated())
+            return SimdInternal::subtractFloat2(lhs, rhs);
+    }
+#endif
     Simd<T, N> result(lhs);
     return result -= rhs;
 }
@@ -1301,6 +1317,21 @@ constexpr Simd<T, N> copysign(Simd<T, N> lhs, Simd<T, N> rhs) {
     return result;
 }
 
+#if defined(_MSC_VER) && defined(_M_ARM64) && !defined(__clang__)
+namespace SimdInternal {
+// MSVC ARM64 vectorizes float round to ties-to-even instead of ties-away-from-zero.
+template <size_t N>
+BRISK_NOINLINE Simd<float, N> roundFloat(Simd<float, N> val) {
+    Simd<float, N> result{};
+#pragma loop(no_vector)
+    for (size_t i = 0; i < N; i++) {
+        result[i] = std::round(val[i]);
+    }
+    return result;
+}
+} // namespace SimdInternal
+#endif
+
 /**
  * @brief Rounds each element in the SIMD object to the nearest integer.
  *
@@ -1311,6 +1342,12 @@ constexpr Simd<T, N> copysign(Simd<T, N> lhs, Simd<T, N> rhs) {
  */
 template <typename T, size_t N>
 constexpr Simd<T, N> round(Simd<T, N> val) {
+#if defined(_MSC_VER) && defined(_M_ARM64) && !defined(__clang__)
+    if constexpr (std::is_same_v<T, float> && N > 1) {
+        if (!std::is_constant_evaluated())
+            return SimdInternal::roundFloat(val);
+    }
+#endif
     Simd<T, N> result{};
     for (size_t i = 0; i < N; i++) {
         result[i] = std::round(val[i]);

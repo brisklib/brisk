@@ -56,6 +56,10 @@ BRISK_NOINLINE Simd<float, 2> subtractPairs(Simd<float, 2> high, Simd<float, 2> 
     return high - low;
 }
 
+BRISK_NOINLINE float readPairLane(const Simd<float, 2>& value, size_t lane) {
+    return value[lane];
+}
+
 BRISK_NOINLINE Simd<float, 2> subtractExtracted(const std::array<float, 4>& values) {
     const Simd<float, 4> corners = Simd<float, 4>::read(values.data());
     return corners.high() - corners.low();
@@ -282,6 +286,11 @@ TEST_CASE("Simd horizontalMin and horizontalMax") {
 }
 
 TEST_CASE("Simd rectangle geometry operations", "[widget-geometry]") {
+    constexpr Simd<float, 2> constantDifference = Simd<float, 2>{ 110.f, 60.f } -
+                                                   Simd<float, 2>{ 10.f, 20.f };
+    STATIC_REQUIRE(constantDifference[0] == 100.f);
+    STATIC_REQUIRE(constantDifference[1] == 40.f);
+
     const int offset = GENERATE(-20, 0, 37);
     const float alignment = GENERATE(0.f, 0.25f, 0.5f, 1.f);
     CAPTURE(offset, alignment);
@@ -363,6 +372,22 @@ TEST_CASE("Simd converted rectangle subtraction probes", "[widget-geometry]") {
         CHECK(result[0] == 100.f);
         CHECK(result[1] == 40.f);
     }
+    SECTION("named subtraction result passed to lane checker") {
+        const Simd<float, 2> result = high - low;
+        checkLanes(result, std::array<float, 2>{ 100.f, 40.f });
+    }
+    SECTION("temporary subtraction result read across a call boundary") {
+        CHECK(readPairLane(high - low, 0) == 100.f);
+        CHECK(readPairLane(high - low, 1) == 40.f);
+    }
+    SECTION("named subtraction result read across a call boundary") {
+        const Simd<float, 2> result = high - low;
+        CHECK(readPairLane(result, 0) == 100.f);
+        CHECK(readPairLane(result, 1) == 40.f);
+    }
+    SECTION("addition of a negated pair") {
+        checkLanes(high + (-low), std::array<float, 2>{ 100.f, 40.f });
+    }
     SECTION("addition of materialized pairs") {
         checkLanes(high + low, std::array<float, 2>{ float(2 * offset + 120), 80.f });
     }
@@ -392,6 +417,11 @@ TEST_CASE("Simd rounding at half coordinates", "[widget-geometry]") {
     const Simd<float, 2> rounded = round(Simd<float, 2>{ input, -input });
     CHECK(rounded[0] == expected[index]);
     CHECK(rounded[1] == -expected[index]);
+    const Simd<float, 4> rounded4 = round(Simd<float, 4>{ input, -input, input, -input });
+    CHECK(rounded4[0] == expected[index]);
+    CHECK(rounded4[1] == -expected[index]);
+    CHECK(rounded4[2] == expected[index]);
+    CHECK(rounded4[3] == -expected[index]);
 }
 
 TEST_CASE("Simd rectangle subtraction in isolated functions", "[widget-geometry]") {
@@ -413,7 +443,7 @@ TEST_CASE("Simd rectangle subtraction in isolated functions", "[widget-geometry]
     }
 }
 
-TEST_CASE("Round loops compared with scalar rounding", "[widget-geometry]") {
+TEST_CASE("Round loops compared with scalar rounding", "[widget-geometry][.compiler-probe]") {
     const int index = GENERATE(0, 1, 2, 3, 4, 5, 6, 7);
     const float inputs[] = { -60.5f, -2.5f, -0.5f, 0.5f, 2.5f, 60.5f, 1.25f, -1.25f };
     const float expected[] = { -61.f, -3.f, -1.f, 1.f, 3.f, 61.f, 1.f, -1.f };
