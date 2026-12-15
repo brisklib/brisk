@@ -17,7 +17,7 @@
  *
  * If you do not wish to be bound by the GPL-2.0+ license, you must purchase a commercial
  * license. For commercial licensing options, please visit: https://brisklib.com
- */                                                                                                          \
+ */
 #pragma once
 
 #include <array>
@@ -102,7 +102,8 @@ enum class ColorSpace : uint8_t {
      * @brief OKLAB color space.
      *
      * The OKLAB color space is another perceptually uniform color model, with the L
-     * component ranging from 0 to 100, and the a and b components ranging from -200 to +200.
+     * component ranging from 0 to 100, and the a and b components roughly from -40 to +40
+     * (OKLab values scaled by 100).
      */
     OKLAB,
 
@@ -110,8 +111,8 @@ enum class ColorSpace : uint8_t {
      * @brief OKLCH color space.
      *
      * The OKLCH color space is a cylindrical version of the OKLAB model. The L component
-     * ranges from 0 to 100, the C component from 0 to 100, and the H component from
-     * 0 to 360 degrees.
+     * ranges from 0 to 100, the C component roughly from 0 to 40 (OKLab chroma scaled by 100),
+     * and the H component from 0 to 360 degrees.
      */
     OKLCH,
 
@@ -197,12 +198,12 @@ struct Trichromatic {
 
     Trichromatic clamped() const noexcept;
 
-    // For sRGB and P3 colorspaces checks whether the values are in range [0,1]. For other color spaces always
-    // returns true.
+    // For sRGB, Display P3 and LMS color spaces checks whether the values are in range [0,1]. For other color
+    // spaces always returns true.
     bool inGamut() const noexcept;
 
     constexpr bool operator==(Trichromatic other) const noexcept {
-        return value == other.value;
+        return colorSpace == other.colorSpace && value == other.value;
     }
 
     constexpr double operator[](size_t index) const noexcept {
@@ -213,10 +214,7 @@ struct Trichromatic {
         return value[index];
     }
 
-    union {
-        Simd<double, 3> value;
-        std::array<double, 3> array;
-    };
+    Simd<double, 3> value;
 
     ColorSpace colorSpace = ColorSpace::sRGBLinear;
 };

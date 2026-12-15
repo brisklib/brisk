@@ -44,6 +44,38 @@ TEST_CASE("Rectangle basics") {
     CHECK(Rectangle{ 2, 5, 10, 20 }.size() == Size{ 8, 15 });
 }
 
+TEST_CASE("Rectangle geometry used by slider and knob", "[widget-geometry]") {
+    const int offset = GENERATE(-20, 0, 37);
+    const float alignment = GENERATE(0.f, 0.25f, 0.5f, 1.f);
+    CAPTURE(offset, alignment);
+
+    const Rectangle input{ offset + 10, 20, offset + 110, 60 };
+    const RectangleF rect = input;
+    CHECK(rect.x1 == float(offset + 10));
+    CHECK(rect.y1 == 20.f);
+    CHECK(rect.x2 == float(offset + 110));
+    CHECK(rect.y2 == 60.f);
+    CHECK(rect.size().width == 100.f);
+    CHECK(rect.size().height == 40.f);
+    CHECK(rect.shortestSide() == 40.f);
+    CHECK(rect.center().x == float(offset + 60));
+    CHECK(rect.center().y == 40.f);
+
+    const RectangleF thumb = rect.alignedRect(15.f, 15.f, alignment, 0.5f);
+    const float x = float(offset + 10) + 85.f * alignment;
+    CHECK(thumb.x1 == x);
+    CHECK(thumb.y1 == 32.5f);
+    CHECK(thumb.x2 == x + 15.f);
+    CHECK(thumb.y2 == 47.5f);
+
+    const PointF center = rect.center().round();
+    const RectangleF circle = center.alignedRect(Size(40), PointF(0.5f, 0.5f));
+    CHECK(circle.x1 == float(offset + 40));
+    CHECK(circle.y1 == 20.f);
+    CHECK(circle.x2 == float(offset + 80));
+    CHECK(circle.y2 == 60.f);
+}
+
 TEST_CASE("Rectangle longestSide (regression: longestSize)") {
     // Regression: RectangleOf::longestSide() used to call a non-existent
     // SizeOf::longestSize(), failing to compile when instantiated.

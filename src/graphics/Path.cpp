@@ -441,11 +441,8 @@ void Path::addRoundRect(RectangleF rect, float rx, float ry, bool squircle, Dire
     float y1 = rect.y1;
     float x2 = rect.x2;
     float y2 = rect.y2;
-    // clamp the rx and ry radius value.
-    if (rx > rect.width() * 0.5f)
-        rx = rect.width() * 0.5f;
-    if (ry > rect.height() * 0.5f)
-        ry = rect.height() * 0.5f;
+    rx       = std::min(std::max(rx, 0.f), rect.width() * 0.5f);
+    ry       = std::min(std::max(ry, 0.f), rect.height() * 0.5f);
 
     float ikappa = 1.f - (squircle ? PATH_KAPPA_SQUIRCLE : PATH_KAPPA);
 
@@ -472,9 +469,9 @@ void Path::addRoundRect(RectangleF rect, CornersF rx, CornersF ry, bool squircle
     float x2 = rect.x2;
     float y2 = rect.y2;
     for (float& x : rx.components)
-        x = std::min(x, rect.width() * 0.5f);
+        x = std::min(std::max(x, 0.f), rect.width() * 0.5f);
     for (float& y : ry.components)
-        y = std::min(y, rect.height() * 0.5f);
+        y = std::min(std::max(y, 0.f), rect.height() * 0.5f);
 
     float ikappa = 1.f - (squircle ? PATH_KAPPA_SQUIRCLE : PATH_KAPPA);
 
