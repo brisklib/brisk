@@ -292,6 +292,53 @@ jobs:
           build/visualTest
           build/*.log
 
+  emscripten-ubuntu:
+    runs-on: ubuntu-24.04
+    env:
+      VCPKG_INSTALLATION_ROOT: ${{github.workspace}}/vcpkg
+    steps:
+    - name: Install prerequisites
+      run: |
+        sudo apt-get update && sudo apt-get install -y ninja-build autoconf autoconf-archive
+    - name: Checkout
+      uses: actions/checkout@v7
+    - name: Setup Emscripten
+      uses: mymindstorm/setup-emsdk@v14
+      with:
+        version: 7.0.5
+        actions-cache-folder: emsdk-cache
+    - name: Setup Node
+      uses: actions/setup-node@v4
+      with:
+        node-version: 22
+    - name: Vcpkg
+      run: |
+        git clone https://github.com/microsoft/vcpkg.git "$VCPKG_INSTALLATION_ROOT"
+        "$VCPKG_INSTALLATION_ROOT/bootstrap-vcpkg.sh" -disableMetrics
+    - name: Configure
+      run: |
+        cmake -GNinja -S . -B build -DCMAKE_TOOLCHAIN_FILE=$VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake -DVCPKG_TARGET_TRIPLET=wasm32-emscripten -DVCPKG_HOST_TRIPLET=x64-linux -DVCPKG_OVERLAY_TRIPLETS=${{github.workspace}}/cmake/triplets -DVCPKG_MANIFEST_MODE=ON -DBRISK_TESTS=ON -DBRISK_EXAMPLES=OFF -DBRISK_LTO=OFF -DCMAKE_BUILD_TYPE=Release
+    - name: Build
+      run: |
+        cmake --build build
+    - name: Install test browser
+      working-directory: scripts/emscripten
+      run: |
+        npm install
+        npx playwright install --with-deps chromium
+    - name: Test
+      working-directory: scripts/emscripten
+      run: |
+        node run-tests.mjs "${{github.workspace}}/build" "${{github.workspace}}/build/visualTest-emscripten"
+    - name: Upload test artifacts
+      if: failure()
+      uses: actions/upload-artifact@v7
+      with:
+        name: test-artifacts-${{github.job}}
+        retention-days: 10
+        path: |
+          build/visualTest-emscripten
+          build/*.log
   ubuntu-make-gcc-x86_64:
     runs-on: ubuntu-24.04
     needs: deps-linux

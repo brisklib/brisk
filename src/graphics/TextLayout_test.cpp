@@ -347,7 +347,7 @@ TEST_CASE("TextEngine Canvas renderer", "[text-layout][visual]") {
             canvas.setFillColor(Palette::black);
             canvas.fillText({ 32, 24 }, layout);
         },
-        Color(245, 247, 250));
+        true, Color(245, 247, 250));
 }
 
 TEST_CASE("TextEngine renders text outlines as paths", "[text-layout][visual]") {
@@ -371,7 +371,7 @@ TEST_CASE("TextEngine renders text outlines as paths", "[text-layout][visual]") 
             canvas.setStrokeWidth(2.5f);
             canvas.strokePath(path);
         },
-        Color(248, 249, 252));
+        true, Color(248, 249, 252));
 }
 
 TEST_CASE("TextEngine aligns RTL single-line and unbounded layouts", "[text-layout]") {
@@ -431,7 +431,7 @@ TEST_CASE("TextEngine renders complex arabic text", "[text-layout][visual]") {
             canvas.setFillColor(0x006080_rgb);
             canvas.fillText({ 32.f, 15.f }, multilingualLayout);
         },
-        Color(248, 249, 252));
+        true, Color(248, 249, 252));
 }
 
 TEST_CASE("TextEngine renders multilingual text outlines as paths", "[text-layout][visual]") {
@@ -456,7 +456,7 @@ TEST_CASE("TextEngine renders multilingual text outlines as paths", "[text-layou
             canvas.setStrokeWidth(1.5f);
             canvas.strokePath(multilingualPath);
         },
-        Color(248, 249, 252));
+        true, Color(248, 249, 252));
 }
 
 TEST_CASE("TextEngine Canvas renderer line-height bounding rectangles", "[text-layout][visual]") {
@@ -498,7 +498,7 @@ TEST_CASE("TextEngine Canvas renderer line-height bounding rectangles", "[text-l
                 canvas.fillText(origin, layouts[index]);
             }
         },
-        Color(248, 249, 252));
+        true, Color(248, 249, 252));
 }
 
 TEST_CASE("TextEngine Canvas renderer styles and selection", "[text-layout][visual]") {
@@ -525,7 +525,7 @@ TEST_CASE("TextEngine Canvas renderer styles and selection", "[text-layout][visu
             canvas.fillTextSelection({ 32, 24 }, layout, { 5, 24 });
             canvas.fillText({ 32, 24 }, layout);
         },
-        ColorF{ 1.f, 1.f });
+        true, ColorF{ 1.f, 1.f });
 }
 
 TEST_CASE("TextEngine Canvas renderer bidirectional text", "[text-layout][visual][bidi]") {
@@ -545,7 +545,7 @@ TEST_CASE("TextEngine Canvas renderer bidirectional text", "[text-layout][visual
             canvas.setFillColor(Palette::black);
             canvas.fillText({ 28, 26 }, layout);
         },
-        Color(248, 249, 252));
+        true, Color(248, 249, 252));
 }
 
 TEST_CASE("TextEngine Canvas renderer wraps bidirectional text", "[text-layout][visual][bidi]") {
@@ -565,7 +565,7 @@ TEST_CASE("TextEngine Canvas renderer wraps bidirectional text", "[text-layout][
             canvas.setFillColor(Palette::black);
             canvas.fillText({ 24, 24 }, layout);
         },
-        ColorF{ 1.f, 1.f });
+        true, ColorF{ 1.f, 1.f });
 }
 
 TEST_CASE("TextEngine Canvas renderer supports monospace", "[text-layout][visual][fonts]") {
@@ -588,7 +588,7 @@ TEST_CASE("TextEngine Canvas renderer supports monospace", "[text-layout][visual
             Canvas canvas(context);
             canvas.fillText({ 24, 4 }, layout);
         },
-        Color(250, 250, 250));
+        true, Color(250, 250, 250));
 }
 
 TEST_CASE("TextEngine Canvas renderer supports multiple fonts", "[text-layout][visual][fonts]") {
@@ -614,7 +614,7 @@ TEST_CASE("TextEngine Canvas renderer supports multiple fonts", "[text-layout][v
             Canvas canvas(context);
             canvas.fillText({ 24, 28 }, layout);
         },
-        Color(250, 250, 250));
+        true, Color(250, 250, 250));
 }
 
 TEST_CASE("TextEngine Canvas renderer draws multiline selection", "[text-layout][visual][selection]") {
@@ -636,7 +636,7 @@ TEST_CASE("TextEngine Canvas renderer draws multiline selection", "[text-layout]
             canvas.setFillColor(Palette::black);
             canvas.fillText({ 24, 24 }, layout);
         },
-        ColorF{ 1.f, 1.f });
+        true, ColorF{ 1.f, 1.f });
 }
 
 TEST_CASE("TextEngine Canvas renderer draws ligatures", "[text-layout][visual][ligatures]") {
@@ -655,7 +655,7 @@ TEST_CASE("TextEngine Canvas renderer draws ligatures", "[text-layout][visual][l
             canvas.setFillColor(Palette::black);
             canvas.fillText({ 20, 28 }, layout);
         },
-        Color(245, 247, 250));
+        true, Color(245, 247, 250));
 }
 
 TEST_CASE("TextEngine Canvas centered text", "[text-layout][visual]") {
@@ -676,7 +676,7 @@ TEST_CASE("TextEngine Canvas centered text", "[text-layout][visual]") {
             canvas.setFillColor(Palette::black);
             canvas.fillText({ 310, 50 }, { 0.5f, 0.5f }, layout);
         },
-        Color(245, 247, 250));
+        true, Color(245, 247, 250));
 }
 
 } // namespace Brisk

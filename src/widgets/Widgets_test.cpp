@@ -91,7 +91,7 @@ static void widgetTest(const std::string& name, Rc<Widget> widget, std::initiali
     renderTest(name, tree.viewportRectangle().size(), [&](RenderContext& context) {
         Canvas canvas(context);
         tree.paint(canvas, Palette::black, true);
-    });
+    }, true);
 }
 
 static Event mouseMove(PointF pt) {

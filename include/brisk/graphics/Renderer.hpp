@@ -473,6 +473,8 @@ public:
     virtual RenderDeviceInfo info() const                  = 0;
 
     virtual RendererBackend backend() const noexcept       = 0;
+    /// Subpixel text requires dual-source blending; backends that lack it render greyscale text.
+    virtual bool dualSourceBlendingSupported() const noexcept { return true; }
     virtual bool valid() const noexcept                    = 0;
     using DeviceLostCallback                               = std::function<void()>;
     virtual void onDeviceLost(DeviceLostCallback callback) = 0;

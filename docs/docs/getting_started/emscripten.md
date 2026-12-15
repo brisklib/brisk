@@ -30,3 +30,17 @@ Serve the generated HTML and accompanying files over HTTP from a secure context
   Synchronous fetch suspends the application until it completes. Browser callbacks invoked while an Asyncify
   operation is suspended must not start another operation that suspends.
 - Rendering falls back to grayscale text when dual-source blending is unavailable.
+
+## Running the tests
+
+Build the test binaries with `BRISK_TESTS=ON`, then run them in headless Chromium with WebGPU enabled:
+
+```bash
+cd scripts/emscripten
+npm install
+npx playwright install chromium
+node run-tests.mjs ../../build/Emscripten-tests ../../build/Emscripten-tests/visualTest-emscripten
+```
+
+Failed visual tests are exported as PNG files to the output directory, one folder per suite.
+The CI job `emscripten-ubuntu` in `.github/workflows/test.yml` runs the same steps on Ubuntu.

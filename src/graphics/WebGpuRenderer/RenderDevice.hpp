@@ -69,6 +69,10 @@ public:
         return RendererBackend::WebGpu;
     }
 
+    bool dualSourceBlendingSupported() const noexcept final {
+        return m_dualSourceBlendingSupported;
+    }
+
     bool valid() const noexcept final {
         return !m_gpuState->lost.load(std::memory_order_acquire);
     }
