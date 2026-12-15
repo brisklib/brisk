@@ -84,4 +84,7 @@ target_include_directories(icowriter PUBLIC ${Stb_INCLUDE_DIR})
 find_package(PNG REQUIRED)
 target_link_libraries(icowriter PUBLIC PNG::PNG)
 
+find_package(cpptrace CONFIG REQUIRED)
+target_link_libraries(icowriter PRIVATE cpptrace::cpptrace)
+
 install(TARGETS icowriter)
