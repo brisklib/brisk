@@ -62,6 +62,9 @@ target_link_libraries(pack_resource PUBLIC msgpack-cxx)
 find_package(libuv CONFIG REQUIRED)
 target_link_libraries(pack_resource PUBLIC $<BUILD_INTERFACE:$<IF:$<TARGET_EXISTS:libuv::uv_a>,libuv::uv_a,libuv::uv>>)
 
+find_package(cpptrace CONFIG REQUIRED)
+target_link_libraries(pack_resource PRIVATE cpptrace::cpptrace)
+
 find_package(lz4 CONFIG REQUIRED)
 target_link_libraries(pack_resource PUBLIC lz4::lz4)
 

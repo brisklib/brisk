@@ -280,6 +280,7 @@ public:
      * @param clear Optional clear color for the render target (defaults to transparent); if
      * std::nullopt is passed, the target is not cleared, enabling blending with previous content.
      * @param clipRect The clipping rectangle in screen coordinates; use noClipRect to disable clipping.
+     * @note If beginning the encoder fails, drawing commands are discarded.
      */
     RenderPipeline(Rc<RenderEncoder> encoder, Rc<RenderTarget> target,
                    std::optional<ColorF> clear = Palette::transparent, Rectangle clipRect = noClipRect);
@@ -337,7 +338,13 @@ public:
     bool flush();
 
 private:
+    bool active() const {
+        return m_begun && m_target && m_encoder->currentTarget() == m_target;
+    }
+
     Rc<RenderEncoder> m_encoder;         ///< The current rendering encoder.
+    Rc<RenderTarget> m_target;
+    bool m_begun = false;
     RenderLimits m_limits;               ///< Resource limits for the pipeline.
     RenderResources& m_resources;        ///< Rendering resources.
     std::vector<RenderState> m_commands; ///< List of rendering commands queued for execution.

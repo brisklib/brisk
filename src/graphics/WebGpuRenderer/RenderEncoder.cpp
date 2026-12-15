@@ -38,6 +38,8 @@ VisualSettings RenderEncoderWebGpu::visualSettings() const {
 void RenderEncoderWebGpu::setVisualSettings(const VisualSettings& visualSettings) {
     ensureOnRenderThread();
     m_visualSettings = visualSettings;
+    if (!m_device->m_dualSourceBlendingSupported)
+        m_visualSettings.subPixelText = false;
 }
 
 status<GpuError> RenderEncoderWebGpu::begin(Rc<RenderTarget> target, std::optional<ColorF> clear) {
@@ -71,6 +73,11 @@ status<GpuError> RenderEncoderWebGpu::begin(Rc<RenderTarget> target, std::option
     updatePerFrameConstantBuffer(constantPerFrame);
 
     const BackBufferWebGpu& backBuf = getBackBuffer(m_currentTarget.get());
+    if (!backBuf.color || !backBuf.colorView) {
+        m_currentTarget = nullptr;
+        m_queue         = nullptr;
+        return unexpected(m_device->valid() ? GpuError::OutOfMemory : GpuError::DeviceLost);
+    }
 
     wgpu::RenderPassColorAttachment renderPassColorAttachment{
         .view    = backBuf.colorView,
@@ -120,8 +127,9 @@ void RenderEncoderWebGpu::batch(std::span<const RenderState> commands, std::span
         m_timestampIndex < maxTimestamps)
         m_encoder.WriteTimestamp(m_frameTiming[m_frameTimingIndex].querySet, m_timestampIndex++);
 
-    m_pass                        = m_encoder.BeginRenderPass(&renderpass);
-    wgpu::RenderPipeline pipeline = m_device->createPipeline(m_renderFormat, true);
+    m_pass = m_encoder.BeginRenderPass(&renderpass);
+    wgpu::RenderPipeline pipeline =
+        m_device->createPipeline(m_renderFormat, m_device->m_dualSourceBlendingSupported);
     m_pass.SetPipeline(pipeline);
 
     // Actual rendering
@@ -336,11 +344,15 @@ void RenderEncoderWebGpu::updateGradientTexture() {
 
 RenderEncoderWebGpu::RenderEncoderWebGpu(Rc<RenderDeviceWebGpu> device) : m_device(std::move(device)) {
     ensureOnRenderThread();
+    if (!m_device->m_dualSourceBlendingSupported)
+        m_visualSettings.subPixelText = false;
 }
 
 RenderEncoderWebGpu::~RenderEncoderWebGpu() {
     ensureOnRenderThread();
+#ifndef BRISK_EMSCRIPTEN
     m_device->m_instance.ProcessEvents();
+#endif
 }
 
 size_t RenderEncoderWebGpu::findFrameTimingSlot() {

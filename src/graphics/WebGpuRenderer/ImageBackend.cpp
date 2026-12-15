@@ -23,6 +23,10 @@
 #include <brisk/core/Log.hpp>
 #include <brisk/core/Utilities.hpp>
 
+#ifdef BRISK_EMSCRIPTEN
+#include <emscripten.h>
+#endif
+
 namespace Brisk {
 
 expected<ImageBackendWebGpu*, GpuError> getOrCreateBackend(Rc<RenderDeviceWebGpu> device, Rc<Image> image,
@@ -46,11 +50,12 @@ ImageBackendWebGpu::ImageBackendWebGpu(Rc<RenderDeviceWebGpu> device, Image* ima
                                        bool renderTarget)
     : m_device(std::move(device)), m_image(image) {
     ensureOnRenderThread();
-    Size size                = image->size();
+    Size size = image->size();
 
-    wgpu::TextureUsage usage = wgpu::TextureUsage::TextureBinding | wgpu::TextureUsage::CopyDst;
+    wgpu::TextureUsage usage =
+        wgpu::TextureUsage::TextureBinding | wgpu::TextureUsage::CopyDst | wgpu::TextureUsage::CopySrc;
     if (renderTarget) {
-        usage |= wgpu::TextureUsage::RenderAttachment | wgpu::TextureUsage::CopySrc;
+        usage |= wgpu::TextureUsage::RenderAttachment;
     }
 
     const wgpu::TextureDescriptor descriptor{
@@ -110,6 +115,26 @@ void ImageBackendWebGpu::readFromGpu(const ImageData<UntypedPixel>& data, Point 
     m_device->m_device.GetQueue().Submit(1, &commands);
 
     wgpu::MapAsyncStatus mapResult;
+#ifdef BRISK_EMSCRIPTEN
+    bool done = false;
+    buffer.MapAsync(wgpu::MapMode::Read, 0, bufDesc.size, wgpu::CallbackMode::AllowSpontaneous,
+                    [&mapResult, &done](wgpu::MapAsyncStatus status, wgpu::StringView) {
+                        mapResult = status;
+                        done      = true;
+                    });
+    while (!done)
+        emscripten_sleep(0);
+    if (mapResult == wgpu::MapAsyncStatus::Success) {
+        const auto* bufferData =
+            reinterpret_cast<const UntypedPixel*>(buffer.GetConstMappedRange(0, bufDesc.size));
+        if (bufferData)
+            data.copyFrom(
+                ImageData<const UntypedPixel>{ bufferData, data.size, alignedStride, data.components });
+        buffer.Unmap();
+    } else {
+        BRISK_LOG_ERROR("WebGPU: mapResult = 0x{:08X}", static_cast<uint32_t>(mapResult));
+    }
+#else
     wgpu::FutureWaitInfo future{};
     future.future = buffer.MapAsync(
         wgpu::MapMode::Read, 0, bufDesc.size, wgpu::CallbackMode::AllowProcessEvents,
@@ -141,6 +166,7 @@ void ImageBackendWebGpu::readFromGpu(const ImageData<UntypedPixel>& data, Point 
                         std::chrono::duration_cast<std::chrono::microseconds>(dur),
                         std::chrono::duration_cast<std::chrono::microseconds>(timeout));
     }
+#endif
 }
 
 void ImageBackendWebGpu::writeToGpu(const ImageData<UntypedPixel>& data, Point origin) {

@@ -46,6 +46,7 @@
 
 namespace Brisk {
 
+/** @brief A worker thread. Emscripten builds require pthread support to start threads. */
 class Thread {
 public:
     Thread();
@@ -141,6 +142,11 @@ void setWakeUpMainThread(WakeUpMainThreadFn fn) noexcept;
  * @note Must be called on the main thread.
  */
 void clearTimers() noexcept;
+
+#ifdef BRISK_EMSCRIPTEN
+void initializeBrowserAsync();
+void clearBrowserAsync();
+#endif
 } // namespace Internal
 
 bool isMainThread();
@@ -178,7 +184,15 @@ void suppressExceptions(Fn&& fn, Args&&... args) {
 /**
  * @brief Schedules the function for execution in the thread pool.
  *
- * @param fn Function to call in the thread pool.
+ * On Emscripten, this must be called on the main thread. The function is queued
+ * on `mainScheduler`, not a worker thread, and runs when the scheduler is pumped.
+ * Calls before initialization are retained until threading is initialized, unless
+ * shutdown occurs first. Pending work is discarded on shutdown. Applications without
+ * a window loop must pump the scheduler themselves, from normal application control
+ * flow, not from a browser callback while an Asyncify operation is suspended. The
+ * function must not block the browser event loop.
+ *
+ * @param fn Function to execute.
  */
 void async(function<void()> fn);
 

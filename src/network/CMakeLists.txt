@@ -18,10 +18,16 @@
 # licensing options, please visit: https://brisklib.com
 #
 
+if (EMSCRIPTEN)
+    set(BRISK_FETCH_SOURCE ${PROJECT_SOURCE_DIR}/src/network/Fetch_Emscripten.cpp)
+else ()
+    set(BRISK_FETCH_SOURCE ${PROJECT_SOURCE_DIR}/src/network/Fetch.cpp)
+endif ()
+
 add_library(
     brisk-network STATIC
     ${PROJECT_SOURCE_DIR}/include/brisk/network/UserAgent.hpp ${PROJECT_SOURCE_DIR}/include/brisk/network/Fetch.hpp
-    ${PROJECT_SOURCE_DIR}/src/network/UserAgent.cpp ${PROJECT_SOURCE_DIR}/src/network/Fetch.cpp)
+    ${PROJECT_SOURCE_DIR}/src/network/UserAgent.cpp ${BRISK_FETCH_SOURCE})
 
 set_property(TARGET brisk-network PROPERTY EXPORT_NAME Network)
 add_library(Brisk::Network ALIAS brisk-network)

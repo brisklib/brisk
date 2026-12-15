@@ -51,6 +51,13 @@ struct NativeWindowHandle {
         return static_cast<bool>(ptr);
     }
 
+#ifdef BRISK_EMSCRIPTEN
+    // The selector has static storage duration and identifies the WebGPU canvas.
+    const char* canvasSelector() const noexcept {
+        return static_cast<const char*>(ptr);
+    }
+#endif
+
 #ifdef BRISK_ALLOW_OS_HEADERS
 #ifdef BRISK_WINDOWS
     HWND hWnd() const noexcept {

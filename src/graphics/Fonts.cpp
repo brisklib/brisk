@@ -1375,13 +1375,14 @@ std::vector<OsFont> FontManager::installedFonts(bool rescan) const {
 
 bool FontManager::addSystemFont(std::string alias) {
     lock_quard_cond lk(m_lock);
-    fs::path path = fontFolders().front();
 #ifdef BRISK_WINDOWS
+    fs::path path = fontFolders().front();
     return addFontFromFile(path / "segoeui.ttf", alias).has_value() &&
            addFontFromFile(path / "segoeuii.ttf", alias).has_value() &&
            addFontFromFile(path / "segoeuib.ttf", alias).has_value() &&
            addFontFromFile(path / "segoeuiz.ttf", alias).has_value();
 #elif defined BRISK_MACOS
+    fs::path path = fontFolders().front();
     return addFontFromFile(path / "SFNS.ttf", alias).has_value() &&
            addFontFromFile(path / "SFNSItalic.ttf", alias).has_value();
 #else

@@ -93,7 +93,7 @@ inline double currentTime() noexcept {
  * @brief Represents a thread that handles a single timer.
  *
  * This class provides a mechanism to run a timer in a separate thread. The timer will call a `tick` method
- * periodically.
+ * periodically. Emscripten builds require pthread support.
  */
 class SingleTimerThread {
 public:

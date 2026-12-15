@@ -79,6 +79,7 @@ struct OsUname {
 
 /**
  * @brief Retrieves the operating system version.
+ * @note Browser builds return zero because the host OS version is unavailable.
  * @return The OsVersion structure containing the operating system version.
  */
 OsVersion osVersion();
@@ -113,6 +114,7 @@ struct CpuInfo {
 
 /**
  * @brief Retrieves the CPU information.
+ * @note Browser builds return an empty model and zero speed.
  * @return The CpuInfo structure containing CPU model and speed.
  */
 CpuInfo cpuInfo();
@@ -180,6 +182,7 @@ struct CpuUsage {
 
 /**
  * @brief Retrieves current CPU usage data.
+ * @note Browser builds return an empty result.
  * @return A CpuUsage struct containing usage data for all cores.
  */
 CpuUsage cpuUsage();
@@ -197,6 +200,7 @@ struct MemoryInfo {
 
 /**
  * @brief Retrieves current memory usage information.
+ * @note Browser builds return zeroed statistics.
  * @return A MemoryInfo struct containing memory statistics.
  */
 MemoryInfo memoryInfo();

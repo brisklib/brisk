@@ -66,6 +66,114 @@ static void registerTestFonts() {
             .has_value());
 }
 
+namespace {
+
+class PipelineTestDevice final : public RenderDevice {
+public:
+    RenderDeviceInfo info() const final { return {}; }
+    RendererBackend backend() const noexcept final { return defaultBackend; }
+    bool valid() const noexcept final { return true; }
+    void onDeviceLost(DeviceLostCallback) final {}
+    expected<Rc<WindowRenderTarget>, GpuError> createWindowTarget(
+        const NativeWindow*, PixelType, DepthStencilType, int) final {
+        return unexpected(GpuError::UnsupportedFormat);
+    }
+    expected<Rc<ImageRenderTarget>, GpuError> createImageTarget(Size, PixelType, DepthStencilType, int) final {
+        return unexpected(GpuError::UnsupportedFormat);
+    }
+    Rc<RenderEncoder> createEncoder() final { return nullptr; }
+    RenderResources& resources() final { return m_resources; }
+    RenderLimits limits() const final { return { 1024, 1024, 1 }; }
+    expected<void, GpuError> createImageBackend(Rc<Image>) final {
+        return unexpected(GpuError::UnsupportedFormat);
+    }
+
+private:
+    RenderResources m_resources;
+};
+
+class PipelineTestTarget final : public RenderTarget {
+public:
+    Size size() const final { return { 10, 10 }; }
+    RenderTargetType type() const noexcept final { return RenderTargetType::Image; }
+    bool valid() const noexcept final { return true; }
+};
+
+class PipelineTestEncoder final : public RenderEncoder {
+public:
+    explicit PipelineTestEncoder(PipelineTestDevice& device) : m_device(device) {}
+    RenderDevice* device() const final { return &m_device; }
+    bool valid() const noexcept final { return true; }
+    VisualSettings visualSettings() const final { return {}; }
+    void setVisualSettings(const VisualSettings&) final {}
+    status<GpuError> begin(Rc<RenderTarget> target, std::optional<ColorF>) final {
+        if (failBegin) {
+            current = nullptr;
+            return unexpected(GpuError::OutOfMemory);
+        }
+        current = std::move(target);
+        return {};
+    }
+    void batch(std::span<const RenderState>, std::span<const uint32_t>) final { ++batches; }
+    void end() final { ++ends; current = nullptr; }
+    void wait() final {}
+    Rc<RenderTarget> currentTarget() const final { return current; }
+    void beginFrame(uint64_t) final {}
+    void endFrame(DurationCallback) final {}
+
+    bool failBegin = false;
+    int batches = 0;
+    int ends = 0;
+    Rc<RenderTarget> current;
+
+private:
+    PipelineTestDevice& m_device;
+};
+
+} // namespace
+
+TEST_CASE("Render pipeline handles failed encoder begin") {
+    PipelineTestDevice device;
+    auto encoder = std::make_shared<PipelineTestEncoder>(device);
+    auto target = std::make_shared<PipelineTestTarget>();
+    encoder->failBegin = true;
+    {
+        RenderPipeline pipeline(encoder, target);
+        pipeline.command(RenderStateEx(ShaderType::Rectangle, nullptr));
+        REQUIRE_FALSE(pipeline.flush());
+    }
+    CHECK(encoder->batches == 0);
+    CHECK(encoder->ends == 0);
+    CHECK(device.resources().currentCommand == 0);
+
+    encoder->failBegin = false;
+    {
+        RenderPipeline pipeline(encoder, target);
+        pipeline.command(RenderStateEx(ShaderType::Rectangle, nullptr));
+        CHECK(pipeline.flush());
+    }
+    CHECK(encoder->batches == 1);
+    CHECK(encoder->ends == 1);
+}
+
+TEST_CASE("Render pipeline discards pending commands if encoder is no longer active") {
+    PipelineTestDevice device;
+    auto encoder = std::make_shared<PipelineTestEncoder>(device);
+    auto target = std::make_shared<PipelineTestTarget>();
+    {
+        RenderPipeline pipeline(encoder, target);
+        pipeline.command(RenderStateEx(ShaderType::Rectangle, nullptr));
+        encoder->end();
+        encoder->failBegin = true;
+        REQUIRE_FALSE(encoder->begin(target, std::nullopt));
+        REQUIRE_FALSE(pipeline.flush());
+        pipeline.command(RenderStateEx(ShaderType::Rectangle, nullptr));
+    }
+    CHECK(encoder->batches == 0);
+    CHECK(encoder->ends == 1);
+    CHECK(device.resources().firstCommand == device.resources().currentCommand);
+}
+
 TEST_CASE("Renderer Info", "[gpu]") {
     expected<Rc<RenderDevice>, RenderDeviceError> device_ = getRenderDevice();
     REQUIRE(device_.has_value());

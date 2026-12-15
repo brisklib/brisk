@@ -167,6 +167,10 @@ private:
 - **C++20 Compiler**: Brisk requires a C++20-compatible compiler such as MSVC 2022, Clang, XCode, or GCC.
 - **Dependency Management**: Uses [vcpkg](https://github.com/microsoft/vcpkg) to manage dependencies across platforms, simplifying the build process. Alternatively, you can download prebuilt binaries.
 
+### Experimental Emscripten build
+
+See the [Emscripten build guide](docs/docs/getting_started/emscripten.md) for setup and browser limitations.
+
 ### Platform Support
 
 |                     | Windows | macOS | Linux |

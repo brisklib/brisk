@@ -7,9 +7,11 @@ if ("${_BRISK_CORE}" STREQUAL "")
 endif ()
 
 # >libuv
-find_package(libuv CONFIG REQUIRED)
-target_link_libraries(${_BRISK_CORE} ${_DEP_PRIVATE}
-                      $<BUILD_INTERFACE:$<IF:$<TARGET_EXISTS:libuv::uv_a>,libuv::uv_a,libuv::uv>>)
+if (NOT EMSCRIPTEN)
+    find_package(libuv CONFIG REQUIRED)
+    target_link_libraries(${_BRISK_CORE} ${_DEP_PRIVATE}
+                          $<BUILD_INTERFACE:$<IF:$<TARGET_EXISTS:libuv::uv_a>,libuv::uv_a,libuv::uv>>)
+endif ()
 # /libuv
 
 # >concurrentqueue
@@ -33,8 +35,10 @@ target_link_libraries(${_BRISK_CORE} ${_DEP_PUBLIC} spdlog::spdlog)
 # /spdlog
 
 # >cpptrace
-find_package(cpptrace CONFIG REQUIRED)
-target_link_libraries(${_BRISK_CORE} ${_DEP_PRIVATE} cpptrace::cpptrace)
+if (NOT EMSCRIPTEN)
+    find_package(cpptrace CONFIG REQUIRED)
+    target_link_libraries(${_BRISK_CORE} ${_DEP_PRIVATE} cpptrace::cpptrace)
+endif ()
 # /cpptrace
 
 # >brotli

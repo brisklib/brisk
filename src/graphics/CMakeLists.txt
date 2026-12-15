@@ -115,7 +115,7 @@ unset(_DEP_PUBLIC)
 unset(_DEP_PRIVATE)
 
 if (BRISK_WEBGPU)
-    if (TARGET dawn::webgpu_dawn)
+    if (EMSCRIPTEN OR TARGET dawn::webgpu_dawn)
         target_link_libraries(brisk-graphics PUBLIC brisk-renderer-webgpu)
         target_compile_definitions(brisk-renderer-webgpu PUBLIC BRISK_WEBGPU=1)
     else ()

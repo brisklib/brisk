@@ -54,6 +54,9 @@ private:
     mutable BackBufferWebGpu m_backBuffer;
     int m_vsyncInterval = 1;
     Size m_size{ -1, -1 };
+#ifdef BRISK_EMSCRIPTEN
+    wgpu::TextureFormat m_surfaceFormat = wgpu::TextureFormat::Undefined;
+#endif
     status<GpuError> recreateSwapChain();
     status<GpuError> createSurface(const NativeWindow* window);
 };

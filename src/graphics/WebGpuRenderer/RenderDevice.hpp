@@ -22,8 +22,12 @@
 
 #include <sstream>
 
+#include <brisk/core/Brisk.h>
+
+#ifndef BRISK_EMSCRIPTEN
 #include <dawn/native/DawnNative.h>
 #include <dawn/webgpu_cpp_print.h>
+#endif
 
 #include <brisk/graphics/Renderer.hpp>
 #include <brisk/graphics/WebGpu.hpp>
@@ -103,8 +107,10 @@ private:
 
     RendererDeviceSelection m_deviceSelection;
     NativeDisplayHandle m_display;
+#ifndef BRISK_EMSCRIPTEN
     std::unique_ptr<dawn::native::Instance> m_nativeInstance;
     dawn::native::Adapter m_nativeAdapter;
+#endif
     wgpu::Instance m_instance;
     wgpu::Adapter m_adapter;
     wgpu::Device m_device;
@@ -120,7 +126,13 @@ private:
     std::map<PipelineCacheKey, wgpu::RenderPipeline> m_pipelineCache;
     RenderResources m_resources;
     RenderLimits m_limits;
-    bool m_timestampQuerySupported = false;
+    bool m_timestampQuerySupported     = false;
+    bool m_dualSourceBlendingSupported = true;
+    bool m_float32FilterableSupported  = true;
+#ifdef BRISK_EMSCRIPTEN
+    bool m_unorm16Supported          = false;
+    bool m_float32BlendableSupported = false;
+#endif
 
     bool createDevice();
     void createSamplers();

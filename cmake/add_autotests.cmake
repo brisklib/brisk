@@ -30,7 +30,17 @@ function (add_autotests target)
                                                  ${AUTOTESTS_LIBRARIES})
     target_compile_definitions(${target}_tests PUBLIC TESTING=1)
     target_compile_definitions(${target}_tests PUBLIC ${AUTOTESTS_DEFINITIONS})
-    target_compile_definitions(${target}_tests PUBLIC PROJECT_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
+    if (EMSCRIPTEN)
+        # Browsers cannot read host paths: preload test data at the virtual root, so relative lookups
+        # (e.g. findFontsDirectory from the default working directory "/") resolve to the same files
+        set(_AUTOTESTS_SOURCE_DIR "/")
+        target_link_options(${target}_tests PRIVATE
+                            "SHELL:--preload-file \"${PROJECT_SOURCE_DIR}/resources@/resources\""
+                            "SHELL:--preload-file \"${PROJECT_SOURCE_DIR}/src/testdata@/src/testdata\"")
+    else ()
+        set(_AUTOTESTS_SOURCE_DIR "${PROJECT_SOURCE_DIR}")
+    endif ()
+    target_compile_definitions(${target}_tests PUBLIC PROJECT_SOURCE_DIR="${_AUTOTESTS_SOURCE_DIR}")
     target_compile_definitions(${target}_tests PUBLIC PROJECT_BINARY_DIR="${PROJECT_BINARY_DIR}")
     if (BRISK_INTERACTIVE_TESTS)
         target_compile_definitions(${target}_tests PUBLIC BRISK_INTERACTIVE_TESTS=1)

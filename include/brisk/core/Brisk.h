@@ -20,7 +20,9 @@
  */
 #pragma once
 
-#if defined(_M_IX86) || defined(__i386__) || defined(_M_X64) || defined(__x86_64__) || defined(__wasm)
+#if defined(__wasm__)
+#define BRISK_WASM 1
+#elif defined(_M_IX86) || defined(__i386__) || defined(_M_X64) || defined(__x86_64__)
 #define BRISK_X86 1
 
 #ifdef _M_IX86_FP
@@ -40,7 +42,7 @@
 #endif
 #endif
 
-#if defined(_M_X64) || defined(__x86_64__) || defined(__wasm64) || defined(__aarch64__)
+#if defined(_M_X64) || defined(__x86_64__) || defined(__wasm64__) || defined(__aarch64__)
 #define BRISK_X64 1
 #else
 #define BRISK_X32 1
@@ -76,7 +78,10 @@
 #define BRISK_POSIX 1
 #endif
 
-#if defined(__ANDROID__)
+#if defined(__EMSCRIPTEN__)
+#define BRISK_EMSCRIPTEN 1
+#define BRISK_POSIX 1
+#elif defined(__ANDROID__)
 #define BRISK_ANDROID 1
 #define BRISK_POSIX 1
 #elif defined(__linux__)
@@ -88,6 +93,8 @@
 #define BRISK_OS_NAME "iOS"
 #elif defined BRISK_MACOS
 #define BRISK_OS_NAME "macOS"
+#elif defined BRISK_EMSCRIPTEN
+#define BRISK_OS_NAME "Emscripten"
 #elif defined BRISK_ANDROID
 #define BRISK_OS_NAME "Android"
 #elif defined BRISK_LINUX
@@ -184,7 +191,7 @@
 #endif
 
 #ifdef BRISK_X86
-#if defined __SSE2__ || defined(_M_X64) || defined(__x86_64__) || defined(__wasm64)
+#if defined __SSE2__ || defined(_M_X64) || defined(__x86_64__)
 #define BRISK_SSE2
 #else
 // #error SSE2 is required on x86

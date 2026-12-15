@@ -26,7 +26,11 @@
 #include <brisk/core/Utilities.hpp>
 #include <brisk/core/internal/Lock.hpp>
 
+#ifdef BRISK_EMSCRIPTEN
+#include <emscripten/threading.h>
+#else
 #include "Uv.hpp"
+#endif
 
 namespace Brisk {
 
@@ -35,6 +39,13 @@ std::thread::id mainThreadId = std::this_thread::get_id();
 namespace {
 
 std::atomic<Internal::WakeUpMainThreadFn> wakeUpMainThreadFn{ nullptr };
+
+#ifdef BRISK_EMSCRIPTEN
+std::vector<VoidFunc>& pendingAsync() {
+    static std::vector<VoidFunc> pending;
+    return pending;
+}
+#endif
 
 } // namespace
 
@@ -99,8 +110,31 @@ double Internal::nextTimerDelay() noexcept {
 }
 
 void async(function<void()> fn) {
+#ifdef BRISK_EMSCRIPTEN
+    BRISK_ASSERT(emscripten_is_main_runtime_thread());
+    if (mainScheduler)
+        std::ignore = mainScheduler->dispatch(std::move(fn), ExecuteImmediately::Never);
+    else
+        pendingAsync().push_back(std::move(fn));
+#else
     Loop::main().async(std::move(fn));
+#endif
 }
+
+#ifdef BRISK_EMSCRIPTEN
+void Internal::initializeBrowserAsync() {
+    if (!mainScheduler)
+        return;
+    auto pending = std::move(pendingAsync());
+    pendingAsync().clear();
+    for (auto& fn : pending)
+        std::ignore = mainScheduler->dispatch(std::move(fn), ExecuteImmediately::Never);
+}
+
+void Internal::clearBrowserAsync() {
+    pendingAsync().clear();
+}
+#endif
 
 void Internal::clearTimers() noexcept {
     BRISK_ASSERT(isMainThread());

@@ -155,7 +155,7 @@ bool PlatformWindow::keyEvent(KeyCode key, int scancode, KeyAction action, KeyMo
     if (action == KeyAction::Press && m_keyState[+key])
         repeated = true;
 
-    m_keyState[+key] = action == KeyAction::Press;
+    m_keyState[+key] = action != KeyAction::Release;
 
     if (repeated)
         action = KeyAction::Repeat;
@@ -222,10 +222,16 @@ void PlatformWindow::windowNonClientClicked() {
 
 void PlatformWindow::contentScaleChanged(float xscale, float yscale) {
     mustBeMainThread();
+    Window* window = m_window;
+    auto keepAlive = window->weak_from_this().lock();
+    // Construction invokes this before Window takes ownership of the platform window.
+    const bool attached = window->m_platformWindow.get() == this;
     updateSize();
-    std::ignore              = yscale;
-    m_window->m_contentScale = xscale;
-    m_window->recomputeScales();
+    if (attached && window->m_platformWindow.get() != this)
+        return;
+    std::ignore            = yscale;
+    window->m_contentScale = xscale;
+    window->recomputeScales();
 }
 
 bool PlatformWindow::filesDropped(std::vector<std::string> files) {

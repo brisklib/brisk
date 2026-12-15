@@ -59,7 +59,9 @@ public:
      *
      * Creates PlatformWindow for each added Window instance and makes it visible if not hidden
      *
-     * @param idle Function to call on every cycle
+     * On Emscripten this yields to the browser between cycles and requires Asyncify.
+     * The application and its windows must remain alive until this function returns.
+     *
      * @return int Exit code if @c quit called, otherwise 0
      */
     [[nodiscard]] int run();
@@ -81,6 +83,7 @@ public:
     /**
      * @brief Adds window to the window application
      *
+     * Emscripten supports one canvas window; additional windows are rejected.
      * @param window window to add
      */
     void addWindow(Rc<Window> window, bool makeVisible = true);
@@ -88,6 +91,7 @@ public:
     /**
      * @brief Adds window to the window application and open it as a modal window
      *
+     * Native modal windows are not supported on Emscripten's single canvas.
      * @param window window to be shown
      */
     template <std::derived_from<Window> TWindow>

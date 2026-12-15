@@ -36,6 +36,9 @@ void initializeCommon(InitializationFlags flags) {
         } else {
             mainScheduler = nullptr;
         }
+#ifdef BRISK_EMSCRIPTEN
+        Internal::initializeBrowserAsync();
+#endif
         if (flags && InitializationFlags::Settings) {
             settings = new Settings{};
             if (auto result = settings->load(); !result && result.error() != IoError::NotFound) {
@@ -61,6 +64,9 @@ void finalizeCommon() {
         }
 
         mainScheduler = nullptr;
+#ifdef BRISK_EMSCRIPTEN
+        Internal::clearBrowserAsync();
+#endif
     }
 }
 

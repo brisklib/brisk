@@ -48,6 +48,7 @@ public:
 
     /**
      * @brief Loads a dynamic library by its name.
+     * @note Browser builds do not support this operation and return nullptr.
      * @param name The name of the library to load.
      * @return A smart pointer to the loaded dynamic library.
      */

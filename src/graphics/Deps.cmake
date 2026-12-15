@@ -73,15 +73,20 @@ target_link_libraries(${_BRISK_GRAPHICS} ${_DEP_PRIVATE} SheenBidi::SheenBidi)
 # /sheenbidi
 
 if (BRISK_WEBGPU)
-    find_package(Dawn CONFIG REQUIRED)
-    target_link_libraries(${_BRISK_RENDERER_WEBGPU} ${_DEP_PRIVATE} dawn::webgpu_dawn)
+    if (EMSCRIPTEN)
+        target_compile_options(${_BRISK_RENDERER_WEBGPU} ${_DEP_PUBLIC} "--use-port=emdawnwebgpu")
+        target_link_options(${_BRISK_RENDERER_WEBGPU} ${_DEP_PUBLIC} "--use-port=emdawnwebgpu")
+    else ()
+        find_package(Dawn CONFIG REQUIRED)
+        target_link_libraries(${_BRISK_RENDERER_WEBGPU} ${_DEP_PRIVATE} dawn::webgpu_dawn)
+    endif ()
 
     brisk_target_link_resource(
         ${_BRISK_RENDERER_WEBGPU} PUBLIC "webgpu/webgpu.wgsl"
         INPUT ${BRISK_RESOURCES_DIR}/shaders/webgpu.wgsl
         BROTLI)
         
-    if (NOT WIN32 AND NOT APPLE)    
+    if (NOT WIN32 AND NOT APPLE AND NOT EMSCRIPTEN)
         find_package(glfw3 CONFIG REQUIRED)
         target_link_libraries(${_BRISK_RENDERER_WEBGPU} ${_DEP_PUBLIC} glfw)
     endif ()

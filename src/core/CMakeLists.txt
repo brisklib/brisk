@@ -144,6 +144,14 @@ endif ()
 
 target_compile_definitions(brisk-core PUBLIC BRISK_CFG_$<CONFIG>=1)
 
+if (EMSCRIPTEN)
+    target_link_options(brisk-core PUBLIC "-sASYNCIFY" "-sALLOW_MEMORY_GROWTH=1")
+    if (BRISK_EXCEPTIONS)
+        target_compile_options(brisk-core PUBLIC -fexceptions)
+        target_link_options(brisk-core PUBLIC -fexceptions)
+    endif ()
+endif ()
+
 # System libraries and frameworks
 if (WIN32)
     target_link_libraries(brisk-core PUBLIC ole32 uuid)

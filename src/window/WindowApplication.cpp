@@ -29,6 +29,14 @@
 
 #include "PlatformWindow.hpp"
 
+#ifdef BRISK_EMSCRIPTEN
+#include <emscripten.h>
+
+EM_ASYNC_JS(void, waitForBrowserFrame, (), {
+    await new Promise(resolve => requestAnimationFrame(resolve));
+});
+#endif
+
 namespace Brisk {
 
 bool isStandaloneApp = false;
@@ -112,20 +120,26 @@ void WindowApplication::processEvents(bool wait) {
         PlatformWindow::pollEvents();
 }
 
+#ifndef BRISK_EMSCRIPTEN
 constexpr static int maximumFPS = 180;
+#endif
 
 void WindowApplication::renderWindows() {
     mustBeMainThread();
+#ifndef BRISK_EMSCRIPTEN
     using std::chrono::steady_clock;
     steady_clock::time_point stopTime =
         steady_clock::now() + std::chrono::microseconds(1'000'000 / maximumFPS);
+#endif
     std::vector<Rc<Window>> windows = m_windows;
     for (Rc<Window> w : windows) {
         if (w->m_rendering) {
             w->doPaint();
         }
     }
+#ifndef BRISK_EMSCRIPTEN
     std::this_thread::sleep_until(stopTime);
+#endif
 }
 
 void WindowApplication::start() {
@@ -190,6 +204,10 @@ int WindowApplication::run() {
 
     while (!hasQuit()) {
         cycle(separateRenderThread ? ProcessEventsMode::CheckAndWait : ProcessEventsMode::CheckOnly);
+#ifdef BRISK_EMSCRIPTEN
+        if (!hasQuit())
+            waitForBrowserFrame();
+#endif
     }
 
     stop();
@@ -212,6 +230,13 @@ void WindowApplication::systemModal(function<void(NativeWindow*)> body) {
 }
 
 void WindowApplication::modalRun(Rc<Window> modalWindow) {
+#ifdef BRISK_EMSCRIPTEN
+    // Native modal windows cannot share the browser's single rendering canvas.
+    emscripten_log(EM_LOG_CONSOLE | EM_LOG_WARN, "Brisk: native modal windows are not supported in Emscripten");
+    if (hasWindow(modalWindow) && !modalWindow->m_platformWindow)
+        std::erase(m_windows, modalWindow);
+    return;
+#else
     ModalMode modal;
     if (modal.owner) {
         modalWindow->setOwner(modal.owner);
@@ -224,9 +249,16 @@ void WindowApplication::modalRun(Rc<Window> modalWindow) {
     while (!hasQuit() && hasWindow(modalWindow)) {
         cycle(ProcessEventsMode::CheckAndWait);
     }
+#endif
 }
 
 void WindowApplication::addWindow(Rc<Window> window, bool makeVisible) {
+#ifdef BRISK_EMSCRIPTEN
+    if (!m_windows.empty()) {
+        emscripten_log(EM_LOG_CONSOLE | EM_LOG_WARN, "Brisk: only one browser canvas window is supported");
+        return;
+    }
+#endif
     m_windows.push_back(window);
     window->attachedToApplication();
 
