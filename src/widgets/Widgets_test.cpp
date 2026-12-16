@@ -67,10 +67,11 @@ public:
 
 static Size defaultSize{ 360, 120 };
 static float defaultPixelRatio = 2.f;
+static constexpr ColorW defaultWindowColor = 0x131419_rgb;
 
 static void widgetTest(const std::string& name, Rc<Widget> widget, std::initializer_list<Event> events = {},
                        Size size = defaultSize, float pixelRatio = defaultPixelRatio,
-                       ColorW winColor = 0x131419_rgb) {
+                       ColorW winColor = defaultWindowColor, bool subPixelText = true) {
     InputQueue input;
     WidgetTree tree(&input);
     tree.disableTransitions();
@@ -91,7 +92,7 @@ static void widgetTest(const std::string& name, Rc<Widget> widget, std::initiali
     renderTest(name, tree.viewportRectangle().size(), [&](RenderContext& context) {
         Canvas canvas(context);
         tree.paint(canvas, Palette::black, true);
-    }, true);
+    }, subPixelText);
 }
 
 static Event mouseMove(PointF pt) {
@@ -181,7 +182,8 @@ TEST_CASE("Widget Text autosize and empty") {
                    maxDimensions = { 240_dpx, 80_dpx },
                },
                {}, { 240, 80 });
-    widgetTest("widget-text-empty", rcnew Text{ "", wordWrap = true });
+    widgetTest("widget-text-empty", rcnew Text{ "", wordWrap = true }, {}, defaultSize, defaultPixelRatio,
+               defaultWindowColor, false);
 }
 
 TEST_CASE("Widget Button") {
@@ -250,7 +252,7 @@ TEST_CASE("Widget Button with SVG") {
     105.82a11 11 0 0 0 .13 1.75H32.7a1.75 1.75 0 0 1 0-3.5h70.58a11 11 0 0 0-.13 1.75z"
     fill="#b5dcff"/></svg>)SVG",
                    dimensions = { 24, 24 },
-               } });
+               } }, {}, defaultSize, defaultPixelRatio, defaultWindowColor, false);
 }
 
 TEST_CASE("Widget ComboBox Text") {
@@ -284,7 +286,7 @@ TEST_CASE("Widget ComboBox Color") {
                        rcnew ColorView{ Palette::Standard::yellow },
                    },
                },
-               {}, { 360, 360 });
+               {}, { 360, 360 }, defaultPixelRatio, defaultWindowColor, false);
 }
 
 TEST_CASE("Widget ComboBox Gradient") {
@@ -316,27 +318,29 @@ TEST_CASE("Widget ComboBox Gradient") {
 }
 
 TEST_CASE("Widget Knob") {
-    widgetTest("widget-knob", rcnew Knob{ value = 0.5f, minimum = 0, maximum = 1 });
+    widgetTest("widget-knob", rcnew Knob{ value = 0.5f, minimum = 0, maximum = 1 }, {}, defaultSize,
+               defaultPixelRatio, defaultWindowColor, false);
 }
 
 TEST_CASE("Widget Slider") {
-    widgetTest("widget-slider", rcnew Slider{ width = 160_apx, value = 50, minimum = 0, maximum = 100 });
+    widgetTest("widget-slider", rcnew Slider{ width = 160_apx, value = 50, minimum = 0, maximum = 100 }, {},
+               defaultSize, defaultPixelRatio, defaultWindowColor, false);
 }
 
 TEST_CASE("Widget Shadow") {
     widgetTest("widget-shadow1",
                rcnew Widget{ dimensions = { 240, 240 }, shadowSize = 8.f, shadowColor = Palette::black,
                              backgroundColor = Palette::white },
-               {}, { 320, 320 }, 1, Palette::white);
+               {}, { 320, 320 }, 1, Palette::white, false);
     widgetTest("widget-shadow2",
                rcnew Widget{ dimensions = { 240, 240 }, shadowSize = 8.f, shadowOffset = { 2.f, 2.f },
                              shadowColor = Palette::black, backgroundColor = Palette::white },
-               {}, { 320, 320 }, 1, Palette::white);
+               {}, { 320, 320 }, 1, Palette::white, false);
     widgetTest("widget-shadow3",
                rcnew Widget{ dimensions = { 240, 240 }, borderRadius = 10, shadowSize = 16.f,
                              shadowSpread = 10, shadowColor = Palette::black,
                              backgroundColor = Palette::white },
-               {}, { 320, 320 }, 1, Palette::white);
+               {}, { 320, 320 }, 1, Palette::white, false);
 }
 
 using namespace std::literals::chrono_literals;

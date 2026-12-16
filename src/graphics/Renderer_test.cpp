@@ -434,7 +434,7 @@ TEST_CASE("Emoji") {
         canvas.setFont({ "Noto Emoji", 60.f });
         canvas.setFillColor(Palette::black);
         canvas.fillText("🐢👑🌟🧿📸🚨🏡🕊️🏆😻✌️🍀🎨🌴🍜", rect, PointF(0.5f, 0.5f));
-    }, true);
+    }, false);
 
     renderTest(
         "emoji-text", size,
@@ -1321,7 +1321,7 @@ TEST_CASE("Composition") {
             std::string text = fmt::to_string((int)blendModes[x]);
             canvas.fillText(text, PointF(25 + (x + 0.5f) * cellSize.width, 2), { 0.5f, 0.f });
         }
-    }, true);
+    }, false);
 }
 
 template <bool complex = true>
@@ -1434,7 +1434,7 @@ TEST_CASE("Matrix invariants") {
                        canvas.fillText("✅", { 0, 0, 100, 100 }, { 0.5f, 0.5f });
                    });
                },
-               true, { 0.5f, 0.5f, 0.5f, 1.0f });
+               false, { 0.5f, 0.5f, 0.5f, 1.0f });
 }
 
 TEST_CASE("Text subpixel alignment") {
@@ -1478,7 +1478,7 @@ TEST_CASE("Text rendering under transforms", "[gpu][visual]") {
         canvas.setTransform(Matrix{}.skew(0.28f, -0.12f).translate(58.f, 300.f));
         canvas.setFillColor(Palette::Standard::green);
         canvas.fillText("sheared text", { 0, 0 });
-    }, true);
+    }, false);
 }
 
 } // namespace Brisk

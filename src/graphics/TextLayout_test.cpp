@@ -371,7 +371,7 @@ TEST_CASE("TextEngine renders text outlines as paths", "[text-layout][visual]") 
             canvas.setStrokeWidth(2.5f);
             canvas.strokePath(path);
         },
-        true, Color(248, 249, 252));
+        false, Color(248, 249, 252));
 }
 
 TEST_CASE("TextEngine aligns RTL single-line and unbounded layouts", "[text-layout]") {
@@ -456,7 +456,7 @@ TEST_CASE("TextEngine renders multilingual text outlines as paths", "[text-layou
             canvas.setStrokeWidth(1.5f);
             canvas.strokePath(multilingualPath);
         },
-        true, Color(248, 249, 252));
+        false, Color(248, 249, 252));
 }
 
 TEST_CASE("TextEngine Canvas renderer line-height bounding rectangles", "[text-layout][visual]") {
