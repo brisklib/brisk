@@ -171,7 +171,37 @@ function (process_directory arm64_base x64_base output_base)
         RELATIVE "${x64_base}"
         "${x64_base}/*")
 
-    # Ensure the set of files is identical
+    # KEEP entries are regular expressions. Items matching KEEP are excluded from
+    # the equality check and copied from whichever architecture provides them.
+    set(keep_arm64_items)
+    set(keep_x64_items)
+    foreach (item ${arm64_items})
+        file_matches_preference("${item}" "${KEEP}" matches_keep)
+        if (matches_keep)
+            list(APPEND keep_arm64_items "${item}")
+        endif ()
+    endforeach ()
+    foreach (item ${x64_items})
+        file_matches_preference("${item}" "${KEEP}" matches_keep)
+        if (matches_keep)
+            list(APPEND keep_x64_items "${item}")
+        endif ()
+    endforeach ()
+
+    foreach (item ${keep_arm64_items})
+        if (item IN_LIST keep_x64_items)
+            message(FATAL_ERROR "File matching KEEP exists in both directories: ${item}")
+        endif ()
+    endforeach ()
+
+    foreach (item ${keep_arm64_items})
+        list(REMOVE_ITEM arm64_items "${item}")
+    endforeach ()
+    foreach (item ${keep_x64_items})
+        list(REMOVE_ITEM x64_items "${item}")
+    endforeach ()
+
+    # Ensure the set of remaining files is identical
     list(SORT arm64_items)
     list(SORT x64_items)
     if (NOT "${arm64_items}" STREQUAL "${x64_items}")
@@ -198,6 +228,19 @@ function (process_directory arm64_base x64_base output_base)
 
         message(FATAL_ERROR "Directories have different sets of files. Diff output:\n${diff_output}")
     endif ()
+
+    foreach (item ${keep_arm64_items})
+        set(output_path "${output_base}/${item}")
+        get_filename_component(output_dir "${output_path}" DIRECTORY)
+        file(MAKE_DIRECTORY "${output_dir}")
+        file(COPY_FILE "${arm64_base}/${item}" "${output_path}")
+    endforeach ()
+    foreach (item ${keep_x64_items})
+        set(output_path "${output_base}/${item}")
+        get_filename_component(output_dir "${output_path}" DIRECTORY)
+        file(MAKE_DIRECTORY "${output_dir}")
+        file(COPY_FILE "${x64_base}/${item}" "${output_path}")
+    endforeach ()
 
     foreach (item ${arm64_items})
         set(arm64_path "${arm64_base}/${item}")

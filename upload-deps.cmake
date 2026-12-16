@@ -66,12 +66,13 @@ else ()
             libpng16-release.cmake
             zstdTargets-debug.cmake
             zstdTargets-release.cmake)
+        set(KEEP share/vcpkg-tool-meson/vcpkg-spdx-resources.json)
 
         execute_process(
             COMMAND
                 ${CMAKE_COMMAND} -DDIR_ARM64=${NATIVE_DIR}/arm64-osx/installed/arm64-osx
                 -DDIR_X64=${NATIVE_DIR}/x64-osx/installed/x64-osx -DDIR_OUT=${EXPORTED_DIR}/installed/uni-osx
-                "-DPREFER_X64=${PREFER_X64}" -P ${ROOT}/cmake/macos-merge-binaries.cmake
+                "-DPREFER_X64=${PREFER_X64}" "-DKEEP=${KEEP}" -P ${ROOT}/cmake/macos-merge-binaries.cmake
             WORKING_DIRECTORY ${ROOT} COMMAND_ECHO STDOUT COMMAND_ERROR_IS_FATAL ANY)
     endif ()
 
