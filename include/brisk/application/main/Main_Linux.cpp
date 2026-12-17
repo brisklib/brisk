@@ -25,6 +25,7 @@
 #include <string>
 #include <vector>
 
+#include <brisk/application/Args.hpp>
 #include <brisk/core/App.hpp>
 #include <brisk/core/Encoding.hpp>
 #include <brisk/core/Log.hpp>
@@ -52,11 +53,15 @@ static void parseCommandLine(int argc, char** argv) {
 }
 
 static void collectEnvironment() {
+    environment.clear();
+    environmentPath.clear();
     char** env = environ;
-    while (*env) {
+    while (env && *env) {
         std::string_view pair = env[0];
         std::string_view key, value;
         split(pair, "=", key, value);
+        if (key == "PATH")
+            environmentPath = toStrings(split(value, ":"));
         environment.insert_or_assign(std::string(key), std::string(value));
         ++env;
     }
