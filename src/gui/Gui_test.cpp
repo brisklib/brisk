@@ -21,9 +21,33 @@
 #include <catch2/catch_all.hpp>
 
 #include <brisk/gui/Gui.hpp>
+#include <brisk/gui/WidgetTree.hpp>
 
 #include "Catch2Utils.hpp"
 
 using namespace Brisk;
 
 TEST_CASE("Widget constructors") {}
+
+TEST_CASE("Replacing a widget detaches the old subtree") {
+    WidgetTree tree;
+    auto root        = rcnew Widget{};
+    auto oldChild    = rcnew Widget{};
+    auto descendant  = rcnew Widget{};
+    auto replacement = rcnew Widget{};
+    oldChild->append(descendant);
+    root->append(oldChild);
+    tree.setRoot(root);
+
+    REQUIRE(root->replace(oldChild, replacement, false));
+    CHECK(oldChild->parent() == nullptr);
+    CHECK(oldChild->tree() == nullptr);
+    CHECK(descendant->parent() == oldChild.get());
+    CHECK(descendant->tree() == nullptr);
+    CHECK(replacement->parent() == root.get());
+    CHECK(replacement->tree() == &tree);
+
+    REQUIRE(root->replace(replacement, replacement, false));
+    CHECK(replacement->parent() == root.get());
+    CHECK(replacement->tree() == &tree);
+}

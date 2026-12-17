@@ -1629,9 +1629,17 @@ void Widget::addChild(Ptr w) {
 }
 
 void Widget::replaceChild(WidgetIterator it, Ptr newWidget) {
-    (*it) = std::move(newWidget);
-    (*it)->setTree(m_tree);
+    if (*it == newWidget)
+        return;
+
+    Ptr oldWidget = std::move(*it);
+    *it           = std::move(newWidget);
+    childRemoved(oldWidget);
+    oldWidget->m_parent = nullptr;
+    oldWidget->setTree(nullptr);
+    oldWidget->parentChanged();
     (*it)->m_parent = this;
+    (*it)->setTree(m_tree);
     (*it)->parentChanged();
     childrenChanged();
 }
