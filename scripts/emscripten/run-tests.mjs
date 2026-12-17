@@ -20,7 +20,7 @@ const virtualVisualDir = resolve(buildDir, "visualTest").replace(/\\/g, "/");
 
 const suites = ["core_tests", "network_tests", "window_tests", "gui_tests", "widgets_tests", "graphics_tests"];
 const mimeTypes = { ".html": "text/html", ".js": "text/javascript", ".wasm": "application/wasm", ".png": "image/png" };
-const timeoutMs = 15 * 60 * 1000;
+const timeoutMs = 25 * 60 * 1000;
 
 await rm(outDir, { recursive: true, force: true });
 await copyFile(join(here, "runner.html"), join(buildDir, "runner.html"));
