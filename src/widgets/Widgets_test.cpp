@@ -115,6 +115,23 @@ static Event mouseRelease(PointF pt) {
     return event;
 }
 
+TEST_CASE("PopupButton handles input without a popup") {
+    class TestPopupButton : public PopupButton {
+    public:
+        using PopupButton::onEvent;
+    };
+
+    auto button = rcnew TestPopupButton{};
+    Event press = mousePress({ 10, 10 });
+    Event enter = EventKeyPressed{ EventKey{ {}, KeyCode::Enter } };
+    Event space = EventKeyPressed{ EventKey{ {}, KeyCode::Space } };
+    Event escape = EventKeyPressed{ EventKey{ {}, KeyCode::Escape } };
+    CHECK_NOTHROW(button->onEvent(press));
+    CHECK_NOTHROW(button->onEvent(enter));
+    CHECK_NOTHROW(button->onEvent(space));
+    CHECK_NOTHROW(button->onEvent(escape));
+}
+
 TEST_CASE("Widget Text") {
     widgetTest("widget-text", rcnew Text{ "Text" });
 }
