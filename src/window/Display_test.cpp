@@ -59,6 +59,21 @@ TEST_CASE("Display tests") {
         showDisplay(display);
     }
     fmt::println("==============================================================\n");
+
+    Internal::updateDisplays();
+    auto displays = Display::all();
+    primary = Display::primary();
+    REQUIRE(primary);
+    int primaryCount = 0;
+    for (const auto& display : displays) {
+        if ((display->flags() & DisplayFlags::Primary) == DisplayFlags::Primary) {
+            ++primaryCount;
+            CHECK(display.get() == primary.get());
+        }
+        CHECK(display->dpi() > 0);
+        CHECK(display->contentScale() > 0);
+    }
+    CHECK(primaryCount == 1);
     for (auto display : Display::all()) {
         showDisplay(display);
     }

@@ -45,6 +45,7 @@ PlatformCursors platformCursors;
 void PlatformCursors::registerCursor(Cursor cursor, SvgCursor svgCursor) {
     BRISK_ASSERT(!isSystem(cursor));
     m_svgCursors.insert_or_assign(cursor, std::move(svgCursor));
+    std::erase_if(m_svgCursorCache, [cursor](const auto& entry) { return entry.first.cursor == cursor; });
 }
 
 Rc<SystemCursor> PlatformCursors::getCursor(Cursor cursor, float scale_) {
@@ -83,6 +84,8 @@ void PlatformCursors::initSystemCursors() {
     m_systemCursors.insert_or_assign(Cursor::EWResize, getSystemCursor(Cursor::EWResize));
     m_systemCursors.insert_or_assign(Cursor::NESWResize, getSystemCursor(Cursor::NESWResize));
     m_systemCursors.insert_or_assign(Cursor::NWSEResize, getSystemCursor(Cursor::NWSEResize));
+    m_systemCursors.insert_or_assign(Cursor::AllResize, getSystemCursor(Cursor::AllResize));
+    m_systemCursors.insert_or_assign(Cursor::NotAllowed, getSystemCursor(Cursor::NotAllowed));
     m_systemCursorsInitialized = true;
 }
 

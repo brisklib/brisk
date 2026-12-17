@@ -211,6 +211,7 @@ static std::string getMonitorName(CGDirectDisplayID displayID, NSScreen* screen)
         CFNumberRef productIDRef = (CFNumberRef)CFDictionaryGetValue(info, CFSTR(kDisplayProductID));
         if (!vendorIDRef || !productIDRef) {
             CFRelease(info);
+            IOObjectRelease(service);
             continue;
         }
 
@@ -224,8 +225,11 @@ static std::string getMonitorName(CGDirectDisplayID displayID, NSScreen* screen)
         }
 
         CFRelease(info);
+        IOObjectRelease(service);
     }
 
+    if (service)
+        IOObjectRelease(service);
     IOObjectRelease(it);
 
     if (!service)
@@ -261,15 +265,19 @@ static double getFallbackRefreshRate(CGDirectDisplayID displayID) {
     while ((service = IOIteratorNext(it)) != 0) {
         const CFNumberRef indexRef = (CFNumberRef)IORegistryEntryCreateCFProperty(
             service, CFSTR("IOFramebufferOpenGLIndex"), kCFAllocatorDefault, kNilOptions);
-        if (!indexRef)
+        if (!indexRef) {
+            IOObjectRelease(service);
             continue;
+        }
 
         uint32_t index = 0;
         CFNumberGetValue(indexRef, kCFNumberIntType, &index);
         CFRelease(indexRef);
 
-        if (CGOpenGLDisplayMaskToDisplayID(1 << index) != displayID)
+        if (index >= 32 || CGOpenGLDisplayMaskToDisplayID(uint32_t(1) << index) != displayID) {
+            IOObjectRelease(service);
             continue;
+        }
 
         const CFNumberRef clockRef = (CFNumberRef)IORegistryEntryCreateCFProperty(
             service, CFSTR("IOFBCurrentPixelClock"), kCFAllocatorDefault, kNilOptions);
@@ -291,6 +299,7 @@ static double getFallbackRefreshRate(CGDirectDisplayID displayID) {
         if (clock > 0 && count > 0)
             refreshRate = clock / (double)count;
 
+        IOObjectRelease(service);
         break;
     }
 
@@ -313,6 +322,7 @@ void DisplayMacos::update(CGDirectDisplayID id, NSScreen* screen, DisplayFlags f
     CGDisplayModeRef mode = CGDisplayCopyDisplayMode(m_dispId);
     m_resolution          = { int(CGDisplayModeGetWidth(mode)), int(CGDisplayModeGetHeight(mode)) };
     m_refreshRate         = CGDisplayModeGetRefreshRate(mode);
+    CGDisplayModeRelease(mode);
     if (m_refreshRate == 0.0)
         m_refreshRate = getFallbackRefreshRate(m_dispId);
 

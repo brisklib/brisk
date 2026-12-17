@@ -381,7 +381,7 @@ void Window::doPaint() {
         Stopwatch perfUpdate(m_renderStat.back().windowUpdate);
         paintFrame = update();
     }
-    bool renderFrame = paintFrame || m_forceRenderEveryFrame;
+    bool renderFrame = paintFrame || m_forceRenderEveryFrame || bool(m_captureCallback);
 
     if (bufferedRendering) {
         if (!m_bufferedFrameTarget) {
@@ -406,11 +406,12 @@ void Window::doPaint() {
     }
     m_encoder->setVisualSettings(m_renderSettings);
 
-    renderFrame = renderFrame && m_encoder && m_target;
+    renderFrame = renderFrame || textureReset;
 
     if (renderFrame) {
         m_encoder->beginFrame(frameNumber);
-        if (paintFrame || !bufferedRendering || textureReset) {
+        if (paintFrame || !bufferedRendering || textureReset ||
+            (m_captureCallback && !m_bufferedRendering)) {
             RenderPipeline pipeline(m_encoder, target,
                                     bufferedRendering ? std::nullopt : std::optional(Palette::transparent),
                                     noClipRect);
@@ -559,6 +560,7 @@ void Window::initializeRenderer() {
 void Window::finalizeRenderer() {
     if (!m_target)
         return;
+    m_bufferedFrameTarget.reset();
     m_target.reset();
     m_encoder.reset();
 }
@@ -602,7 +604,7 @@ void Window::openWindow() {
     m_platformWindow.reset(new PlatformWindow(this, m_windowSize, m_position, m_style, m_parent));
     recomputeScales();
     initializeRenderer();
-    m_rendering = true;
+    m_rendering = bool(m_target);
     beforeOpeningWindow();
     m_platformWindow->setSizeLimits(m_minimumSize, m_maximumSize);
     if (auto owner = m_owner.lock())

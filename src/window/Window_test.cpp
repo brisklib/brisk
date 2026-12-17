@@ -92,6 +92,30 @@ TEST_CASE("Repeated keys remain pressed until release") {
 #endif
 
 #ifdef BRISK_INTERACTIVE_TESTS
+TEST_CASE("Capturing an idle window creates a painted frame") {
+    class CaptureWindow final : public Window {
+    public:
+        int paintCount = 0;
+
+    protected:
+        bool update() override { return false; }
+        void paint(RenderContext&, bool) override { ++paintCount; }
+    };
+
+    WindowApplication app;
+    auto window = rcnew CaptureWindow{};
+    window->setForceRenderEveryFrame(false);
+    window->setBufferedRendering(false);
+    app.addWindow(window);
+    app.start();
+    bool captured = false;
+    window->captureFrame([&](Rc<Image> image) { captured = bool(image); });
+    app.cycle(ProcessEventsMode::CheckOnly);
+    REQUIRE(captured);
+    REQUIRE(window->paintCount == 1);
+    app.stop();
+}
+
 TEST_CASE("Window tests") {
     WindowApplication app;
     Rc<TestWindow> w1 = rcnew TestWindow{};

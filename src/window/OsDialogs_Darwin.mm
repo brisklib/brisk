@@ -154,6 +154,9 @@ static DialogResult showChildDialog(NativeWindow* window, std::string_view title
         (__bridge CFStringRef)nsBtn1, (__bridge CFStringRef)nsBtn2, (__bridge CFStringRef)nsBtn3,
         &alertResult);
 
+    if (ret != 0)
+        return DialogResult::Other;
+
     switch (alertResult) {
     case kCFUserNotificationDefaultResponse:
         result = static_cast<DialogResult>(btn1);
@@ -186,7 +189,7 @@ static void addFilterListToDialog(NSSavePanel* dialog, std::span<const Shell::Fi
         return;
 
     NSMutableArray* filterList = [[NSMutableArray alloc] init];
-    std::set<std::string_view> exts;
+    std::set<std::string> exts;
     for (const Shell::FileDialogFilter& ff : filters) {
         for (const std::string& f : ff.filters) {
             if (f == "*" || f == "*.*")
