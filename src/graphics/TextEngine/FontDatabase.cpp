@@ -592,7 +592,7 @@ public:
                                        ? static_cast<uint16_t>(FontWeight::Bold)
                                        : static_cast<uint16_t>(FontWeight::Regular));
             FT_MM_Var* mm = nullptr;
-            const FT_Error variationError = FT_Get_MM_Var(face, &mm);
+            const FT_Error variationError = FT_HAS_MULTIPLE_MASTERS(face) ? FT_Get_MM_Var(face, &mm) : FT_Err_Ok;
             if (checkFreeType("FT_Get_MM_Var", variationError) && mm != nullptr) {
                 const FT_UInt axisCount = std::min(mm->num_axis, static_cast<FT_UInt>(kMaxVariationAxes));
                 for (FT_UInt i = 0; i < axisCount; ++i) {
@@ -899,7 +899,7 @@ public:
                                            ? static_cast<uint16_t>(FontWeight::Bold)
                                            : static_cast<uint16_t>(FontWeight::Regular));
                 FT_MM_Var* mm = nullptr;
-                const FT_Error variationError = FT_Get_MM_Var(face, &mm);
+                const FT_Error variationError = FT_HAS_MULTIPLE_MASTERS(face) ? FT_Get_MM_Var(face, &mm) : FT_Err_Ok;
                 if (checkFreeType("FT_Get_MM_Var", variationError) && mm != nullptr) {
                     const FT_UInt axisCount = std::min(mm->num_axis, static_cast<FT_UInt>(kMaxVariationAxes));
                     for (FT_UInt i = 0; i < axisCount; ++i) {
