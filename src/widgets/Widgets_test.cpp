@@ -116,6 +116,9 @@ static Event mouseRelease(PointF pt) {
 }
 
 TEST_CASE("Focus loss invalidates the entire focus frame") {
+    const float savedPixelRatio = pixelRatio();
+    SCOPE_EXIT { pixelRatio() = savedPixelRatio; };
+    pixelRatio() = 1.f;
     InputQueue input;
     WidgetTree tree(&input);
     tree.disableTransitions();
