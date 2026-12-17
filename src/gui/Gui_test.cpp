@@ -21,13 +21,86 @@
 #include <catch2/catch_all.hpp>
 
 #include <brisk/gui/Gui.hpp>
+#include <brisk/gui/GuiWindow.hpp>
 #include <brisk/gui/WidgetTree.hpp>
 
 #include "Catch2Utils.hpp"
 
 using namespace Brisk;
 
+namespace {
+class WheelWidget : public Widget {
+public:
+    int horizontal = 0;
+    int vertical   = 0;
+
+    void onEvent(Event& event) override {
+        if (event.as<EventMouseXWheel>()) {
+            ++horizontal;
+            event.stopPropagation();
+        } else if (event.as<EventMouseYWheel>()) {
+            ++vertical;
+            event.stopPropagation();
+        }
+    }
+};
+
+class TestGuiWindow : public GuiWindow {
+public:
+    TestGuiWindow() : GuiWindow(nullptr) {}
+    using GuiWindow::onWheelEvent;
+    using GuiWindow::m_inputQueue;
+};
+} // namespace
+
 TEST_CASE("Widget constructors") {}
+
+TEST_CASE("Wheel events dispatch both axes") {
+    TestGuiWindow window;
+    auto widget = rcnew WheelWidget{};
+    window.tree().setRoot(widget);
+    window.m_inputQueue.hitTest.add(widget, InputShape{ Rectangle{ -10, -10, 10, 10 } }, false, 0);
+
+    CHECK(window.onWheelEvent(1.f, 0.f));
+    CHECK(widget->horizontal == 1);
+    CHECK(window.onWheelEvent(1.f, 1.f));
+    CHECK(widget->horizontal == 2);
+    CHECK(widget->vertical == 1);
+    CHECK_FALSE(window.onWheelEvent(0.f, 0.f));
+}
+
+TEST_CASE("Tab traversal continues from a disabled focused widget") {
+    InputQueue queue;
+    WidgetTree tree{ &queue };
+    auto root = rcnew Widget{};
+    auto a    = rcnew Widget{};
+    auto b    = rcnew Widget{};
+    auto c    = rcnew Widget{};
+    a->tabStop = true;
+    b->tabStop = true;
+    c->tabStop = true;
+    root->append(a);
+    root->append(b);
+    root->append(c);
+    tree.setViewportRectangle(Rectangle{ 0, 0, 400, 400 });
+    tree.setRoot(root);
+    REQUIRE(queue.tabList.size() == 3);
+
+    queue.setFocus(b, true);
+    b->enabled = false;
+    REQUIRE(queue.processEvent(EventKeyPressed{ { { {}, KeyModifiers::None }, KeyCode::Tab }, false }));
+    CHECK(queue.focused.lock() == c);
+
+    queue.setFocus(b, true);
+    REQUIRE(queue.processEvent(EventKeyPressed{ { { {}, KeyModifiers::Shift }, KeyCode::Tab }, false }));
+    CHECK(queue.focused.lock() == a);
+
+    a->enabled = false;
+    c->enabled = false;
+    queue.setFocus(b, true);
+    REQUIRE(queue.processEvent(EventKeyPressed{ { { {}, KeyModifiers::None }, KeyCode::Tab }, false }));
+    CHECK(queue.focused.lock() == b);
+}
 
 TEST_CASE("Replacing a widget detaches the old subtree") {
     WidgetTree tree;
