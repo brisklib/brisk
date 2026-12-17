@@ -72,4 +72,13 @@ TEST_CASE("PixelType,PixelFormat") {
     CHECK(fmt::to_string(PixelFormat::RGBA) == "RGBA");
     CHECK(fmt::to_string(PixelFormat::Alpha) == "Alpha");
 }
+
+TEST_CASE("16-bit pixel luminance") {
+    using RGB16 = PixelRGB<PixelType::U16>;
+    CHECK(computeY<uint16_t>(0, 65535, 0) == 38469);
+    CHECK(computeY<uint16_t>(65535, 65535, 65535) == 65535);
+    CHECK(cvtPixel<PixelFormat::Greyscale>(RGB16{ 65535, 65535, 65535 }).grey == 65535);
+    CHECK(computeY<int16_t>(-100, -100, -100) == -100);
+}
+
 } // namespace Brisk
