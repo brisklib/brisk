@@ -43,6 +43,7 @@ if (NOT EXISTS ${DEST_FILE})
         STATUS DOWNLOAD_STATUS)
     list(GET DOWNLOAD_STATUS 0 DOWNLOAD_STATUS_CODE)
     if (NOT DOWNLOAD_STATUS_CODE EQUAL 0)
+        file(REMOVE "${DEST_FILE}")
         if (DEFINED DEP_BUILD AND NOT DEP_BUILD)
             message(FATAL_ERROR "Download failed (Status ${DOWNLOAD_STATUS_CODE}), exit")
         endif ()
@@ -53,8 +54,10 @@ if (NOT EXISTS ${DEST_FILE})
             message(FATAL_ERROR "vcpkg not found. Please ensure vcpkg is installed and accessible in your PATH.")
         endif ()
 
-        execute_process(COMMAND ${VCPKG_EXECUTABLE} install --x-install-root ${ROOT}/vcpkg_installed
+        execute_process(COMMAND ${VCPKG_EXECUTABLE} install --triplet ${VCPKG_TARGET_TRIPLET} --x-install-root ${ROOT}/vcpkg_installed
                     ${EXTRA_VCPKG_ARGS} WORKING_DIRECTORY ${ROOT} COMMAND_ERROR_IS_FATAL ANY)
+        message(STATUS "Dependencies built using vcpkg")
+        return()
     endif ()
 
     file(REMOVE_RECURSE ${ROOT}/vcpkg_exported)

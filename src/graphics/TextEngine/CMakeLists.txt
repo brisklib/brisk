@@ -15,6 +15,11 @@ find_package(harfbuzz CONFIG REQUIRED)
 if (NOT TARGET unibreak AND NOT TARGET libunibreak::libunibreak)
     find_package(libunibreak CONFIG REQUIRED)
 endif ()
+if (TARGET libunibreak::libunibreak)
+    set(BRISK_UNIBREAK_TARGET libunibreak::libunibreak)
+else ()
+    set(BRISK_UNIBREAK_TARGET unibreak)
+endif ()
 if (NOT TARGET SheenBidi::SheenBidi)
     find_package(SheenBidi CONFIG REQUIRED)
 endif ()
@@ -45,7 +50,7 @@ target_link_libraries(brisk-text-engine
         freetype
         harfbuzz
         utf8proc::utf8proc
-        libunibreak::libunibreak
+        ${BRISK_UNIBREAK_TARGET}
         SheenBidi::SheenBidi
 )
 

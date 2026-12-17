@@ -59,7 +59,6 @@ function(place_warp_dll target)
             TARGET ${target}
             POST_BUILD
             COMMAND ${CMAKE_COMMAND} -E copy_if_different "${WARP_DLL}" "$<TARGET_FILE_DIR:${target}>/d3d10warp.dll"
-                    DEPENDS Direct3D_WARP
             COMMENT "Copying d3d10warp.dll next to ${target}")
     endif()
 endfunction()

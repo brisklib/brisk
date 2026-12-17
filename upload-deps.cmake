@@ -15,8 +15,10 @@ if (DEFINED ENV{EXPORTED_DIR})
 else ()
     if (WIN32)
         set(EXPORTED_DIR $ENV{TEMP}/${VCPKG_TARGET_TRIPLET}-${DEP_HASH})
+    elseif (DEFINED ENV{TMPDIR} AND NOT "$ENV{TMPDIR}" STREQUAL "")
+        set(EXPORTED_DIR "$ENV{TMPDIR}/${VCPKG_TARGET_TRIPLET}-${DEP_HASH}")
     else ()
-        set(EXPORTED_DIR $ENV{TMPDIR}/${VCPKG_TARGET_TRIPLET}-${DEP_HASH})
+        set(EXPORTED_DIR "${ROOT}/vcpkg-export-${VCPKG_TARGET_TRIPLET}-${DEP_HASH}")
     endif ()
 endif ()
 
@@ -31,15 +33,15 @@ else ()
     if (NOT "${VCPKG_TARGET_TRIPLET}" STREQUAL "uni-osx")
 
         # Install vcpkg dependencies with advanced-tests feature
-        execute_process(COMMAND vcpkg install --x-feature=advanced-tests WORKING_DIRECTORY ${ROOT} COMMAND_ECHO STDOUT
+        execute_process(COMMAND vcpkg install --triplet ${VCPKG_TARGET_TRIPLET} --x-feature=advanced-tests WORKING_DIRECTORY ${ROOT} COMMAND_ECHO STDOUT
                                                                                            COMMAND_ERROR_IS_FATAL ANY)
         get_filename_component(PARENT_DIR "${EXPORTED_DIR}" DIRECTORY)
 
         get_filename_component(FOLDER_NAME "${EXPORTED_DIR}" NAME)
 
         # Export the package to a .tar.xz archive
-        execute_process(COMMAND vcpkg export --raw --output-dir=${PARENT_DIR} --output=${FOLDER_NAME} COMMAND_ECHO
-                                STDOUT COMMAND_ERROR_IS_FATAL ANY)
+        execute_process(COMMAND vcpkg export --triplet ${VCPKG_TARGET_TRIPLET} --raw --output-dir=${PARENT_DIR} --output=${FOLDER_NAME}
+                                WORKING_DIRECTORY ${ROOT} COMMAND_ECHO STDOUT COMMAND_ERROR_IS_FATAL ANY)
 
     else ()
 

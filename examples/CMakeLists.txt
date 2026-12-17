@@ -23,6 +23,7 @@ add_subdirectory(showcase)
 add_subdirectory(splash-screen)
 add_subdirectory(dashboard)
 
+find_package(glfw3 CONFIG QUIET)
 if (glfw3_FOUND)
     add_subdirectory(own-window)
     add_subdirectory(own-window-gui)

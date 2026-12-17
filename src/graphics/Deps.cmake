@@ -62,7 +62,11 @@ target_link_libraries(${_BRISK_GRAPHICS} ${_DEP_PRIVATE} freetype)
 if (NOT TARGET unibreak AND NOT TARGET libunibreak::libunibreak)
     find_package(libunibreak CONFIG REQUIRED)
 endif ()
-target_link_libraries(${_BRISK_GRAPHICS} ${_DEP_PRIVATE} libunibreak::libunibreak)
+if (TARGET libunibreak::libunibreak)
+    target_link_libraries(${_BRISK_GRAPHICS} ${_DEP_PRIVATE} libunibreak::libunibreak)
+else ()
+    target_link_libraries(${_BRISK_GRAPHICS} ${_DEP_PRIVATE} unibreak)
+endif ()
 # /libunibreak
 
 # >sheenbidi

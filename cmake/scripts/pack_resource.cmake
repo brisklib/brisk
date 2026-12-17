@@ -15,7 +15,4 @@ if (DEFINED IN
     endfunction ()
 
     execute_locked()
-
-    file(REMOVE "${OUT}.lock")
-
 endif ()

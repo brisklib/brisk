@@ -31,7 +31,7 @@ add_library(
     decPacked.c
     decQuad.c)
 
-if (CMAKE_CXX_COMPILER_ID MATCHES "Clang" OR CMAKE_CXX_COMPILER_ID MATCHES "GNU")
+if (CMAKE_C_COMPILER_ID MATCHES "Clang" OR CMAKE_C_COMPILER_ID MATCHES "GNU")
     target_compile_options(decNumber PRIVATE -Wno-deprecated-declarations -Wno-unused-but-set-variable)
 endif ()
 
