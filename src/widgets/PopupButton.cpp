@@ -41,6 +41,8 @@ void PopupButton::onChildAdded(Widget* w) {
 void PopupButton::onEvent(Event& event) {
     auto popupBox = this->popupBox();
     Widget::onEvent(event); // Skip Button::onEvent
+    if (!popupBox)
+        return;
     if (event.pressed()) {
         focus();
         auto passedThroughBy = inputQueue()->passedThroughBy.lock();

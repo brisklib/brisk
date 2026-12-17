@@ -1,0 +1,11 @@
+{
+  "name": "brisk-emscripten-tests",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node run-tests.mjs"
+  },
+  "dependencies": {
+    "playwright": "^1.49.0"
+  }
+}

@@ -28,17 +28,17 @@ WindowRenderTargetWebGpu::WindowRenderTargetWebGpu(Rc<RenderDeviceWebGpu> device
       m_samples(samples) {
     ensureOnRenderThread();
 
-    std::ignore = createSurface(window);
+    std::ignore          = createSurface(window);
 
     Size framebufferSize = window->framebufferSize();
-    std::ignore = resizeBackbuffer(framebufferSize);
+    std::ignore          = resizeBackbuffer(framebufferSize);
 }
 
 void WindowRenderTargetWebGpu::setVSyncInterval(int interval) {
     ensureOnRenderThread();
     if (interval != m_vsyncInterval) {
         m_vsyncInterval = interval;
-        std::ignore = recreateSwapChain();
+        std::ignore     = recreateSwapChain();
     }
 }
 
@@ -46,8 +46,14 @@ expected<PresentStatus, GpuError> WindowRenderTargetWebGpu::present() {
     ensureOnRenderThread();
     if (!valid())
         return unexpected(GpuError::DeviceLost);
+#ifdef BRISK_EMSCRIPTEN
+    // The browser presents automatically when the current task yields.
+    m_backBuffer = {};
+#else
     m_surface.Present();
+    m_backBuffer = {};
     m_device->m_instance.ProcessEvents();
+#endif
     if (!m_device->valid())
         return unexpected(GpuError::DeviceLost);
     return PresentStatus::Presented;
@@ -58,14 +64,29 @@ status<GpuError> WindowRenderTargetWebGpu::recreateSwapChain() {
     if (!m_surface || !m_device->valid())
         return unexpected(GpuError::DeviceLost);
     m_backBuffer = {};
+#ifdef BRISK_EMSCRIPTEN
+    wgpu::SurfaceCapabilities capabilities{};
+    if (m_surface.GetCapabilities(m_device->m_adapter, &capabilities) != wgpu::Status::Success ||
+        capabilities.formatCount == 0)
+        return unexpected(GpuError::UnsupportedFormat);
+    m_surfaceFormat = capabilities.formats[0];
+#endif
     wgpu::SurfaceConfiguration swapChainDesc{
-        .device      = m_device->m_device,
-        .format      = wgpu::TextureFormat::BGRA8Unorm,
-        .usage       = wgpu::TextureUsage::RenderAttachment,
+        .device = m_device->m_device,
+#ifdef BRISK_EMSCRIPTEN
+        .format = m_surfaceFormat,
+#else
+        .format = wgpu::TextureFormat::BGRA8Unorm,
+#endif
+        .usage  = wgpu::TextureUsage::RenderAttachment,
         // Android requires RGBA8UNorm
-        .width       = std::max(uint32_t(m_size.width), 1u),
-        .height      = std::max(uint32_t(m_size.height), 1u),
+        .width  = std::max(uint32_t(m_size.width), 1u),
+        .height = std::max(uint32_t(m_size.height), 1u),
+#ifdef BRISK_EMSCRIPTEN
+        .presentMode = wgpu::PresentMode::Fifo,
+#else
         .presentMode = m_vsyncInterval == 0 ? wgpu::PresentMode::Mailbox : wgpu::PresentMode::Fifo,
+#endif
     };
     m_surface.Configure(&swapChainDesc);
     return {};
@@ -76,8 +97,11 @@ status<GpuError> WindowRenderTargetWebGpu::resizeBackbuffer(Size size) {
     if (size.width <= 0 || size.height <= 0 || size.longestSide() >= 16384)
         return unexpected(GpuError::SizeExceedsLimit);
     if (size != m_size) {
-        m_size = size;
-        return recreateSwapChain();
+        m_size      = size;
+        auto result = recreateSwapChain();
+        if (!result)
+            m_size = { -1, -1 };
+        return result;
     }
     return {};
 }
@@ -94,10 +118,16 @@ int WindowRenderTargetWebGpu::vsyncInterval() const {
 
 const BackBufferWebGpu& WindowRenderTargetWebGpu::getBackBuffer() const {
     ensureOnRenderThread();
+    if (m_backBuffer.color)
+        return m_backBuffer;
     wgpu::SurfaceTexture surfaceTexture;
     m_surface.GetCurrentTexture(&surfaceTexture);
+    m_backBuffer = {};
+    if (surfaceTexture.status != wgpu::SurfaceGetCurrentTextureStatus::SuccessOptimal &&
+        surfaceTexture.status != wgpu::SurfaceGetCurrentTextureStatus::SuccessSuboptimal)
+        return m_backBuffer;
     m_backBuffer.color = surfaceTexture.texture;
-    std::ignore = m_device->updateBackBuffer(m_backBuffer, m_type, m_depthStencilFmt, m_samples);
+    std::ignore        = m_device->updateBackBuffer(m_backBuffer, m_type, m_depthStencilFmt, m_samples);
     return m_backBuffer;
 }
 } // namespace Brisk

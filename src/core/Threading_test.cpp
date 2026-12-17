@@ -37,6 +37,56 @@ void countWakeUpCall() {
 
 } // namespace
 
+#ifdef BRISK_EMSCRIPTEN
+TEST_CASE("Browser async queues work until the main scheduler is pumped") {
+    REQUIRE(mainScheduler);
+    auto state = std::make_shared<int>(0);
+    async([state] {
+        ++*state;
+    });
+    CHECK(*state == 0);
+    mainScheduler->process();
+    CHECK(*state == 1);
+
+    auto outer = mainScheduler->dispatch(
+        [state] {
+            async([state] {
+                ++*state;
+            });
+            CHECK(*state == 1);
+        },
+        ExecuteImmediately::Never);
+    mainScheduler->process();
+    outer.get();
+    CHECK(*state == 2);
+}
+
+TEST_CASE("Browser async retains startup work and clears it on shutdown") {
+    REQUIRE(mainScheduler);
+    Rc<TaskQueue> scheduler = std::move(mainScheduler);
+    auto state              = std::make_shared<int>(0);
+    async([state] {
+        ++*state;
+    });
+    CHECK(*state == 0);
+    mainScheduler = scheduler;
+    Internal::initializeBrowserAsync();
+    CHECK(*state == 0);
+    mainScheduler->process();
+    CHECK(*state == 1);
+
+    mainScheduler = nullptr;
+    async([state] {
+        ++*state;
+    });
+    Internal::clearBrowserAsync();
+    mainScheduler = scheduler;
+    Internal::initializeBrowserAsync();
+    mainScheduler->process();
+    CHECK(*state == 1);
+}
+#endif
+
 TEST_CASE("Thread reports an unstarted thread") {
     class TestThread : public Thread {
     public:

@@ -112,13 +112,17 @@ static void visualTestMono(const std::string& referenceImageName, Size size, Fn&
 
 inline ColorF defaultBackColor  = Palette::transparent;
 inline float defaultMaximumDiff = 0.05f;
-inline bool defaultSubPixelText = true;
 
+/**
+ * @brief Renders a test scene and compares it with reference images.
+ * @param subPixelText If true, the scene is checked with subpixel text against `referenceImageName` (only where
+ * the device supports dual-source blending) and with greyscale text against `referenceImageName + "-greyscale"`.
+ * If false, the scene is checked once with greyscale text against `referenceImageName`.
+ */
 template <bool profile = false, bool passRenderTarget = false, typename Fn>
-static void renderTest(const std::string& referenceImageName, Size size, Fn&& fn,
+static void renderTest(const std::string& referenceImageName, Size size, Fn&& fn, bool subPixelText = false,
                        ColorF backColor = defaultBackColor, float maximumDiff = defaultMaximumDiff,
-                       std::initializer_list<RendererBackend> backends = rendererBackends,
-                       bool subPixelText                               = defaultSubPixelText) {
+                       std::initializer_list<RendererBackend> backends = rendererBackends) {
 
     for (RendererBackend bk : backends) {
         INFO(fmt::to_string(bk));
@@ -132,52 +136,63 @@ static void renderTest(const std::string& referenceImageName, Size size, Fn&& fn
         REQUIRE(!info.device.empty());
         INFO(info.vendor);
 
-        auto targetResult = device->createImageTarget(size, PixelType::U8Gamma);
-        REQUIRE(targetResult.has_value());
-        Rc<ImageRenderTarget> target = *targetResult;
+        auto runVariant = [&](bool subPixel, const std::string& referenceName) {
+            auto targetResult = device->createImageTarget(size, PixelType::U8Gamma);
+            REQUIRE(targetResult.has_value());
+            Rc<ImageRenderTarget> target = *targetResult;
 
-        REQUIRE(!!target.get());
-        REQUIRE(target->size() == size);
+            REQUIRE(!!target.get());
+            REQUIRE(target->size() == size);
 
-        Rc<RenderEncoder> encoder = device->createEncoder();
-        encoder->setVisualSettings(
-            VisualSettings{ .blueLightFilter = 0, .gamma = 1, .subPixelText = subPixelText });
+            Rc<RenderEncoder> encoder = device->createEncoder();
+            encoder->setVisualSettings(
+                VisualSettings{ .blueLightFilter = 0, .gamma = 1, .subPixelText = subPixel });
 
-        visualTest<PixelFormat::BGRA>(
-            referenceImageName, size,
-            [&](Rc<Image> image) {
-                if constexpr (profile) {
-                    encoder->beginFrame(0);
-                }
-                if constexpr (passRenderTarget) {
-                    fn(encoder, target);
-                } else {
-                    RenderPipeline pipeline(encoder, target, backColor);
+            visualTest<PixelFormat::BGRA>(
+                referenceName, size,
+                [&](Rc<Image> image) {
+                    if constexpr (profile) {
+                        encoder->beginFrame(0);
+                    }
+                    if constexpr (passRenderTarget) {
+                        fn(encoder, target);
+                    } else {
+                        RenderPipeline pipeline(encoder, target, backColor);
 
-                    fn(static_cast<RenderContext&>(pipeline));
+                        fn(static_cast<RenderContext&>(pipeline));
 
-                    pipeline.flush();
-                }
+                        pipeline.flush();
+                    }
 
-                if constexpr (profile) {
-                    encoder->endFrame(
-                        [referenceImageName, bk, info](uint64_t frame,
-                                                       std::span<const std::chrono::nanoseconds> durations) {
-                            using dur = std::chrono::duration<double, std::micro>;
-                            SmallVector<dur, RenderEncoder::maxDurations> durations_us(durations.size());
-                            for (size_t i = 0; i < durations_us.size(); ++i) {
-                                durations_us[i] = std::chrono::duration_cast<dur>(durations[i]);
-                            }
-                            fmt::println("{} GPU execution times: {} ({} {})\n", referenceImageName,
-                                         fmt::join(durations_us, ", "), bk, info.vendor);
-                        });
-                }
+                    if constexpr (profile) {
+                        encoder->endFrame(
+                            [referenceImageName, bk, info](uint64_t frame,
+                                                           std::span<const std::chrono::nanoseconds> durations) {
+                                using dur = std::chrono::duration<double, std::micro>;
+                                SmallVector<dur, RenderEncoder::maxDurations> durations_us(durations.size());
+                                for (size_t i = 0; i < durations_us.size(); ++i) {
+                                    durations_us[i] = std::chrono::duration_cast<dur>(durations[i]);
+                                }
+                                fmt::println("{} GPU execution times: {} ({} {})\n", referenceImageName,
+                                             fmt::join(durations_us, ", "), bk, info.vendor);
+                            });
+                    }
 
-                encoder->wait();
-                Rc<Image> out = target->image();
-                image->copyFrom(out);
-            },
-            maximumDiff);
+                    encoder->wait();
+                    Rc<Image> out = target->image();
+                    image->copyFrom(out);
+                },
+                maximumDiff);
+        };
+
+        if (!subPixelText) {
+            runVariant(false, referenceImageName);
+            continue;
+        }
+        // Subpixel text requires dual-source blending, so that variant runs only where the device supports it.
+        runVariant(false, referenceImageName + "-greyscale");
+        if (device->dualSourceBlendingSupported())
+            runVariant(true, referenceImageName);
     }
 }
 

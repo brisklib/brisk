@@ -2,9 +2,14 @@ cmake_minimum_required(VERSION 3.22)
 
 project(pack_resource)
 
+if (CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND CMAKE_CXX_COMPILER_VERSION VERSION_LESS 12)
+    message(FATAL_ERROR "pack_resource requires GCC 12 or newer; select a newer compiler for the vcpkg triplet.")
+endif ()
+
 if (WIN32)
     set(PLATFORM_SPECIFIC_CPP "_Windows.cpp")
 elseif (APPLE)
+    enable_language(OBJCXX)
     set(PLATFORM_SPECIFIC_CPP "_Darwin.mm")
 else ()
     set(PLATFORM_SPECIFIC_CPP "_Linux.cpp")
@@ -61,6 +66,9 @@ target_link_libraries(pack_resource PUBLIC msgpack-cxx)
 
 find_package(libuv CONFIG REQUIRED)
 target_link_libraries(pack_resource PUBLIC $<BUILD_INTERFACE:$<IF:$<TARGET_EXISTS:libuv::uv_a>,libuv::uv_a,libuv::uv>>)
+
+find_package(cpptrace CONFIG REQUIRED)
+target_link_libraries(pack_resource PRIVATE cpptrace::cpptrace)
 
 find_package(lz4 CONFIG REQUIRED)
 target_link_libraries(pack_resource PUBLIC lz4::lz4)

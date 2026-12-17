@@ -4,26 +4,6 @@ set(ROOT ${CMAKE_CURRENT_LIST_DIR})
 
 set(URL https://download.brisklib.com/brisk-deps/{TRIPLET}-{DEP_HASH}.tar.xz)
 
-if (NOT DEFINED VCPKG_TARGET_TRIPLET)
-    message(STATUS "VCPKG_TARGET_TRIPLET is not defined, checking environment...")
-
-    if (DEFINED ENV{VCPKG_TARGET_TRIPLET})
-        set(VCPKG_TARGET_TRIPLET $ENV{VCPKG_TARGET_TRIPLET})
-        message(STATUS "Using VCPKG_TARGET_TRIPLET environment variable (${VCPKG_TARGET_TRIPLET})")
-    else ()
-        if (DEFINED ENV{VCPKG_DEFAULT_TRIPLET})
-            set(VCPKG_TARGET_TRIPLET $ENV{VCPKG_DEFAULT_TRIPLET})
-            message(STATUS "Using VCPKG_DEFAULT_TRIPLET environment variable (${VCPKG_TARGET_TRIPLET})")
-        else ()
-            message(
-                FATAL_ERROR
-                    "Set VCPKG_TARGET_TRIPLET cmake variable or VCPKG_TARGET_TRIPLET or VCPKG_DEFAULT_TRIPLET environment variable"
-            )
-        endif ()
-    endif ()
-
-endif ()
-
 include(${ROOT}/cmake/get_triplet.cmake)
 
 include(${ROOT}/cmake/dep-hash.cmake)
@@ -43,6 +23,7 @@ if (NOT EXISTS ${DEST_FILE})
         STATUS DOWNLOAD_STATUS)
     list(GET DOWNLOAD_STATUS 0 DOWNLOAD_STATUS_CODE)
     if (NOT DOWNLOAD_STATUS_CODE EQUAL 0)
+        file(REMOVE "${DEST_FILE}")
         if (DEFINED DEP_BUILD AND NOT DEP_BUILD)
             message(FATAL_ERROR "Download failed (Status ${DOWNLOAD_STATUS_CODE}), exit")
         endif ()
@@ -53,8 +34,10 @@ if (NOT EXISTS ${DEST_FILE})
             message(FATAL_ERROR "vcpkg not found. Please ensure vcpkg is installed and accessible in your PATH.")
         endif ()
 
-        execute_process(COMMAND ${VCPKG_EXECUTABLE} install --x-install-root ${ROOT}/vcpkg_installed
+        execute_process(COMMAND ${VCPKG_EXECUTABLE} install --triplet ${VCPKG_TARGET_TRIPLET} --x-install-root ${ROOT}/vcpkg_installed
                     ${EXTRA_VCPKG_ARGS} WORKING_DIRECTORY ${ROOT} COMMAND_ERROR_IS_FATAL ANY)
+        message(STATUS "Dependencies built using vcpkg")
+        return()
     endif ()
 
     file(REMOVE_RECURSE ${ROOT}/vcpkg_exported)

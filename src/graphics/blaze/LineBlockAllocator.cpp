@@ -1,6 +1,8 @@
 
 #include "LineBlockAllocator.h"
 
+#include <stdlib.h>
+
 namespace Blaze {
 
 LineBlockAllocator::~LineBlockAllocator() {

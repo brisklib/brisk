@@ -62,8 +62,8 @@ function (brisk_setup_executable TARGET)
         ${TARGET}
         PROPERTIES
             CXX_STANDARD 20
-            CMAKE_CXX_STANDARD_REQUIRED ON
-            CMAKE_CXX_EXTENSIONS OFF)
+            CXX_STANDARD_REQUIRED ON
+            CXX_EXTENSIONS OFF)
 
     setup_executable_platform(${TARGET})
 

@@ -45,6 +45,7 @@ PlatformCursors platformCursors;
 void PlatformCursors::registerCursor(Cursor cursor, SvgCursor svgCursor) {
     BRISK_ASSERT(!isSystem(cursor));
     m_svgCursors.insert_or_assign(cursor, std::move(svgCursor));
+    std::erase_if(m_svgCursorCache, [cursor](const auto& entry) { return entry.first.cursor == cursor; });
 }
 
 Rc<SystemCursor> PlatformCursors::getCursor(Cursor cursor, float scale_) {
@@ -83,6 +84,8 @@ void PlatformCursors::initSystemCursors() {
     m_systemCursors.insert_or_assign(Cursor::EWResize, getSystemCursor(Cursor::EWResize));
     m_systemCursors.insert_or_assign(Cursor::NESWResize, getSystemCursor(Cursor::NESWResize));
     m_systemCursors.insert_or_assign(Cursor::NWSEResize, getSystemCursor(Cursor::NWSEResize));
+    m_systemCursors.insert_or_assign(Cursor::AllResize, getSystemCursor(Cursor::AllResize));
+    m_systemCursors.insert_or_assign(Cursor::NotAllowed, getSystemCursor(Cursor::NotAllowed));
     m_systemCursorsInitialized = true;
 }
 
@@ -155,7 +158,7 @@ bool PlatformWindow::keyEvent(KeyCode key, int scancode, KeyAction action, KeyMo
     if (action == KeyAction::Press && m_keyState[+key])
         repeated = true;
 
-    m_keyState[+key] = action == KeyAction::Press;
+    m_keyState[+key] = action != KeyAction::Release;
 
     if (repeated)
         action = KeyAction::Repeat;
@@ -222,10 +225,16 @@ void PlatformWindow::windowNonClientClicked() {
 
 void PlatformWindow::contentScaleChanged(float xscale, float yscale) {
     mustBeMainThread();
+    Window* window = m_window;
+    auto keepAlive = window->weak_from_this().lock();
+    // Construction invokes this before Window takes ownership of the platform window.
+    const bool attached = window->m_platformWindow.get() == this;
     updateSize();
-    std::ignore              = yscale;
-    m_window->m_contentScale = xscale;
-    m_window->recomputeScales();
+    if (attached && window->m_platformWindow.get() != this)
+        return;
+    std::ignore            = yscale;
+    window->m_contentScale = xscale;
+    window->recomputeScales();
 }
 
 bool PlatformWindow::filesDropped(std::vector<std::string> files) {

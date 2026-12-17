@@ -50,3 +50,19 @@ TEST_CASE("Network tests") {
         fmt::println("response: \n{}", toStringView(bytes));
     }
 }
+
+#ifdef BRISK_EMSCRIPTEN
+TEST_CASE("Browser fetch rejects unsupported options") {
+    using namespace std::literals;
+    auto [redirect, ignored] =
+        httpFetchBytes(HttpRequest{ .url = "https://example.com", .followLocation = false });
+    CHECK(redirect.error == FetchErrorCode::notBuiltIn);
+    auto [header, ignored2] =
+        httpFetchBytes(HttpRequest{ .url = "https://example.com", .headers = { "User-Agent: test" } });
+    CHECK(header.error == FetchErrorCode::notBuiltIn);
+    auto [invalid, ignored3] = httpFetchBytes(HttpRequest{ .url = "https://example.com", .timeout = -1ms });
+    CHECK(invalid.error == FetchErrorCode::badFunctionArgument);
+    auto [protocol, ignored4] = httpFetchBytes(HttpRequest{ .url = "file:///test" });
+    CHECK(protocol.error == FetchErrorCode::unsupportedProtocol);
+}
+#endif

@@ -17,7 +17,7 @@
  *
  * If you do not wish to be bound by the GPL-2.0+ license, you must purchase a commercial
  * license. For commercial licensing options, please visit: https://brisklib.com
- */                                                                                                          \
+ */
 #pragma once
 
 #include <cstdint>
@@ -647,7 +647,8 @@ BRISK_INLINE T computeY(T r, T g, T b) noexcept {
         constexpr T Kr           = static_cast<T>(Kred * scale + 0.5);
         constexpr T Kg           = static_cast<T>(Kgreen * scale + 0.5);
         constexpr T Kb           = scale - (Kr + Kg);
-        return T((Kr * r + Kg * g + Kb * b) >> std::numeric_limits<T>::digits);
+        return T((int64_t(Kr) * r + int64_t(Kg) * g + int64_t(Kb) * b) >>
+                 std::numeric_limits<T>::digits);
     }
 }
 

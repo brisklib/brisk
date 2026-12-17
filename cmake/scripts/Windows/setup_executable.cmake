@@ -44,6 +44,7 @@ function (setup_executable_platform TARGET)
 
         add_custom_command(
             OUTPUT ${OUT_ICON}
+            COMMAND ${CMAKE_COMMAND} -E make_directory "${ICON_OUT_DIR}"
             COMMAND ${ICOWRITER_TOOL} ${APP_ICON} ${OUT_ICON}
             DEPENDS ${APP_ICON}
             VERBATIM)

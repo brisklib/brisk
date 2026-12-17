@@ -41,7 +41,7 @@ public:
 #ifdef BRISK_APPLE
     using Format = std::string;
 #endif
-#ifdef BRISK_LINUX
+#if defined(BRISK_LINUX) || defined(BRISK_EMSCRIPTEN)
     using Format = int32_t;
 #endif
 

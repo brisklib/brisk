@@ -383,7 +383,7 @@ void PlatformWindow::updateVisibility() {
     @autoreleasepool {
         if (m_data->window == nil) {
             // Child window
-            [m_data->view setHidden:(m_window->m_visible ? YES : NO)];
+            [m_data->view setHidden:(m_window->m_visible ? NO : YES)];
         } else {
             bool visible = m_window->m_visible;
             if (visible) {
@@ -831,6 +831,8 @@ static NSUInteger translateKeyToModifierFlag(KeyCode key) {
     const unsigned int modifierFlags = [event modifierFlags] & NSEventModifierFlagDeviceIndependentFlagsMask;
     const KeyCode key                = scanCodeToKeyCode(event.keyCode);
     const NSUInteger keyFlag         = translateKeyToModifierFlag(key);
+    if (!keyFlag)
+        return;
 
     if (keyFlag & modifierFlags) {
         if (window->m_keyState[+key])
@@ -896,7 +898,7 @@ static NSUInteger translateKeyToModifierFlag(KeyCode key) {
 
 - (NSRange)markedRange {
     if ([markedText length] > 0)
-        return NSMakeRange(0, [markedText length] - 1);
+        return NSMakeRange(0, [markedText length]);
     else
         return kEmptyRange;
 }

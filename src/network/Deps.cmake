@@ -7,6 +7,8 @@ if ("${_BRISK_NETWORK}" STREQUAL "")
 endif ()
 
 # >CURL
-find_package(CURL REQUIRED)
-target_link_libraries(${_BRISK_NETWORK} ${_DEP_PRIVATE} CURL::libcurl)
+if (NOT EMSCRIPTEN)
+    find_package(CURL REQUIRED)
+    target_link_libraries(${_BRISK_NETWORK} ${_DEP_PRIVATE} CURL::libcurl)
+endif ()
 # /CURL

@@ -87,6 +87,8 @@ bool webgpuFromContext(RenderContext& context, wgpu::Device& wgDevice, wgpu::Tex
         return false;
     }
     backBuffer = getBackBuffer(currentTarget.get()).colorView;
+    if (!backBuffer)
+        return false;
     pipeline->flush();
     return true;
 }

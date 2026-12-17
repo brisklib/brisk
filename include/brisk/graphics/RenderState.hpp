@@ -129,16 +129,6 @@ struct GeometryGlyph {
     float stride;
 };
 
-struct GeometryArc {
-    PointF center;
-    float outerRadius;
-    float innerRadius;
-    float startAngle;
-    float stopAngle;
-    float reserved1;
-    float reserved2;
-};
-
 inline bool toJson(Json& b, const GradientColors& v) {
     return packArray(b, v.color1, v.color2);
 }
@@ -164,7 +154,10 @@ struct ConstantPerFrame {
     float blueLightFilter;
     float gamma;
     int atlasWidth;
+    int padding;
 };
+
+static_assert(sizeof(ConstantPerFrame) % 16 == 0, "ConstantPerFrame must be 16-byte aligned");
 
 struct RenderState;
 struct RenderStateEx;

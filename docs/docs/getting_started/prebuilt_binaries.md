@@ -31,6 +31,11 @@ In the *assets* section of the release page on GitHub:
         * `Brisk-Prebuilt-...-x64-linux.tar.xz`, and
         * `Brisk-Dependencies-...-x64-linux.tar.xz`
 
+        For ARM64 Linux, download
+
+        * `Brisk-Prebuilt-...-arm64-linux.tar.xz`, and
+        * `Brisk-Dependencies-...-arm64-linux.tar.xz`
+
     === "Windows"
         For x86_64 Windows, download
 

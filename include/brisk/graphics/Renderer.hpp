@@ -17,7 +17,7 @@
  *
  * If you do not wish to be bound by the GPL-2.0+ license, you must purchase a commercial
  * license. For commercial licensing options, please visit: https://brisklib.com
- */                                                                                                          \
+ */
 #pragma once
 
 #include <atomic>
@@ -280,6 +280,7 @@ public:
      * @param clear Optional clear color for the render target (defaults to transparent); if
      * std::nullopt is passed, the target is not cleared, enabling blending with previous content.
      * @param clipRect The clipping rectangle in screen coordinates; use noClipRect to disable clipping.
+     * @note If beginning the encoder fails, drawing commands are discarded.
      */
     RenderPipeline(Rc<RenderEncoder> encoder, Rc<RenderTarget> target,
                    std::optional<ColorF> clear = Palette::transparent, Rectangle clipRect = noClipRect);
@@ -337,7 +338,13 @@ public:
     bool flush();
 
 private:
+    bool active() const {
+        return m_begun && m_target && m_encoder->currentTarget() == m_target;
+    }
+
     Rc<RenderEncoder> m_encoder;         ///< The current rendering encoder.
+    Rc<RenderTarget> m_target;
+    bool m_begun = false;
     RenderLimits m_limits;               ///< Resource limits for the pipeline.
     RenderResources& m_resources;        ///< Rendering resources.
     std::vector<RenderState> m_commands; ///< List of rendering commands queued for execution.
@@ -466,6 +473,8 @@ public:
     virtual RenderDeviceInfo info() const                  = 0;
 
     virtual RendererBackend backend() const noexcept       = 0;
+    /// Subpixel text requires dual-source blending; backends that lack it render greyscale text.
+    virtual bool dualSourceBlendingSupported() const noexcept { return true; }
     virtual bool valid() const noexcept                    = 0;
     using DeviceLostCallback                               = std::function<void()>;
     virtual void onDeviceLost(DeviceLostCallback callback) = 0;

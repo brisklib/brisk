@@ -60,7 +60,8 @@ Rc<Widget> ShowcaseVisual::build(Rc<Notifications> notifications, Value<bool> gl
         rcnew Text{ "Text (widgets/Text.hpp)", classes = { "section-header" } },
 
         rcnew VLayout{
-            gapRow = 4_apx,
+            gapRow     = 4_apx,
+            alignItems = AlignItems::Stretch,
             rcnew Text{ "Simple text" },
             rcnew Text{ "Multi-line\ntext" },
             rcnew Text{ "Text with color = Palette::Standard::fuchsia, fontWeight = FontWeight::Bold",
@@ -68,6 +69,8 @@ Rc<Widget> ShowcaseVisual::build(Rc<Notifications> notifications, Value<bool> gl
             rcnew Text{ "Text with textAutoSize = TextAutoSize::FitWidth (Resize the window to make the text"
                         "size fit the width)",
                         height = 50_apx, textAutoSize = TextAutoSize::FitWidth },
+            rcnew Text{ "RTL text:" },
+            rcnew Text{ "اَلْعَرَبِيَّةُ", fontFamily = "GoNoto" },
         },
 
         rcnew Text{ "wordWrap = true", classes = { "section-header" } },

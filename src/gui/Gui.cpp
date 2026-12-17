@@ -1629,9 +1629,17 @@ void Widget::addChild(Ptr w) {
 }
 
 void Widget::replaceChild(WidgetIterator it, Ptr newWidget) {
-    (*it) = std::move(newWidget);
-    (*it)->setTree(m_tree);
+    if (*it == newWidget)
+        return;
+
+    Ptr oldWidget = std::move(*it);
+    *it           = std::move(newWidget);
+    childRemoved(oldWidget);
+    oldWidget->m_parent = nullptr;
+    oldWidget->setTree(nullptr);
+    oldWidget->parentChanged();
     (*it)->m_parent = this;
+    (*it)->setTree(m_tree);
     (*it)->parentChanged();
     childrenChanged();
 }
@@ -1682,6 +1690,8 @@ void Widget::toggleState(WidgetState mask, bool on) {
 void Widget::setState(WidgetState newState) {
     if (newState != m_state) {
         WidgetState savedState = m_state;
+        if ((savedState && WidgetState::KeyFocused) && !(newState && WidgetState::KeyFocused))
+            invalidate();
         bindings->assign(m_state, newState);
         stateChanged(savedState, newState);
     }
@@ -2275,22 +2285,21 @@ void Widget::setRect(Rectangle rect) {
 
 void Widget::reveal() {
     if (m_parent)
-        m_parent->revealChild(this);
+        m_parent->revealRect(rect());
 }
 
-void Widget::revealChild(Widget* child) {
+void Widget::revealRect(Rectangle targetRect) {
     for (Orientation orientation : { Orientation::Horizontal, Orientation::Vertical }) {
         float scrollSize = this->scrollSize(orientation);
         if (scrollSize > 0) {
             Rectangle containerRect = m_rect;
-            Rectangle childRect     = child->rect();
-            int32_t offset          = childRect.p1[+orientation] - containerRect.p1[+orientation];
+            int32_t offset          = targetRect.p1[+orientation] - containerRect.p1[+orientation];
             if (offset < 0) {
                 setScrollOffset(
                     orientation,
                     std::clamp(static_cast<float>(scrollOffset(orientation) + offset), 0.f, scrollSize));
             } else {
-                offset = childRect.p2[+orientation] - containerRect.p2[+orientation];
+                offset = targetRect.p2[+orientation] - containerRect.p2[+orientation];
                 if (offset > 0) {
                     setScrollOffset(
                         orientation,
@@ -2300,8 +2309,8 @@ void Widget::revealChild(Widget* child) {
         }
     }
 
-    if (m_parent)
-        m_parent->revealChild(child);
+    if (m_parent && m_zorder == ZOrder::Normal)
+        m_parent->revealRect(targetRect);
 }
 
 Painter::Painter(PaintFunc painter) : painter(std::move(painter)) {}
@@ -2598,12 +2607,13 @@ Rectangle Widget::hintRect() const noexcept {
 }
 
 Rectangle Widget::adjustedRect() const noexcept {
-    float shadowSize = m_shadowSize.current;
+    Rectangle result = adjustForShadowSize(m_rect, m_shadowSize.current, scalePixels(m_shadowOffset.current),
+                                           scalePixels(m_shadowSpread.current));
     if (isKeyFocused()) {
-        shadowSize = std::max(shadowSize, dp(focusFrameRange.max));
+        const float focusMargin = dp(focusFrameRange.max + focusFrameWidth * 0.5f) + 1.f;
+        result = result.union_(RectangleF(m_rect).withMargin(focusMargin).roundOutward());
     }
-    return adjustForShadowSize(m_rect, shadowSize, scalePixels(m_shadowOffset.current),
-                               scalePixels(m_shadowSpread.current));
+    return result;
 }
 
 Rectangle Widget::adjustedHintRect() const noexcept {
@@ -2850,7 +2860,7 @@ Widget::properties() noexcept {
         Internal::GuiProp{ &Widget::m_tabSize, 40_px,
                            AffectLayout | AffectFont | AffectPaint | RelativeToFontSize, "tabSize" },
         /* 42 */
-        Internal::GuiProp{ &Widget::m_textAlign, TextAlign::Start, AffectPaint, "textAlign" },
+        Internal::GuiProp{ &Widget::m_textAlign, TextAlign::Start, AffectLayout | AffectPaint, "textAlign" },
         /* 43 */
         Internal::GuiProp{ &Widget::m_textVerticalAlign, TextAlign::Center, AffectPaint,
                            "textVerticalAlign" },

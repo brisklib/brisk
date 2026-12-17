@@ -62,4 +62,13 @@ TEST_CASE("Random number generation") {
     REQUIRE(random);
     fmt::print("{}\n", toHex(*random));
 }
+
+#ifdef BRISK_EMSCRIPTEN
+TEST_CASE("Browser random generation crosses the Web Crypto request limit") {
+    CHECK(cryptoRandom(0));
+    auto random = cryptoRandom(65537);
+    REQUIRE(random);
+    CHECK(random->size() == 65537);
+}
+#endif
 } // namespace Brisk

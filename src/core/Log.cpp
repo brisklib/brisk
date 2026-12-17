@@ -23,7 +23,10 @@
 #include <cstdio>
 #include <random>
 
+#include <brisk/core/Brisk.h>
+#ifndef BRISK_EMSCRIPTEN
 #include <cpptrace/formatting.hpp>
+#endif
 #include <fmt/format.h>
 #include <spdlog/sinks/basic_file_sink.h>
 #include <spdlog/sinks/stdout_sinks.h>
@@ -53,7 +56,11 @@ static std::string logFilename() {
     // resolution) to reduce the chance of filename collisions between runs.
     const auto ticks =
         static_cast<std::uint64_t>(std::chrono::steady_clock::now().time_since_epoch().count());
+#ifdef BRISK_EMSCRIPTEN
+    static std::string filename = fmt::format("{}.log", ticks);
+#else
     static std::string filename = (fmt::format("{}-{:04X}.log", ticks, std::random_device{}() & 0xFFFF));
+#endif
     return filename;
 }
 
@@ -134,7 +141,12 @@ spdlog::logger& Internal::applog() {
 }
 
 BRISK_NOINLINE std::string Internal::logTrace(std::size_t maxDepth) {
+#ifdef BRISK_EMSCRIPTEN
+    (void)maxDepth;
+    return {};
+#else
     return cpptrace::generate_trace(1, maxDepth).to_string();
+#endif
 }
 
 } // namespace Brisk

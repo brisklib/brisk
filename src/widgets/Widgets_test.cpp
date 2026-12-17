@@ -67,10 +67,11 @@ public:
 
 static Size defaultSize{ 360, 120 };
 static float defaultPixelRatio = 2.f;
+static constexpr ColorW defaultWindowColor = 0x131419_rgb;
 
 static void widgetTest(const std::string& name, Rc<Widget> widget, std::initializer_list<Event> events = {},
                        Size size = defaultSize, float pixelRatio = defaultPixelRatio,
-                       ColorW winColor = 0x131419_rgb) {
+                       ColorW winColor = defaultWindowColor, bool subPixelText = true) {
     InputQueue input;
     WidgetTree tree(&input);
     tree.disableTransitions();
@@ -91,7 +92,7 @@ static void widgetTest(const std::string& name, Rc<Widget> widget, std::initiali
     renderTest(name, tree.viewportRectangle().size(), [&](RenderContext& context) {
         Canvas canvas(context);
         tree.paint(canvas, Palette::black, true);
-    });
+    }, subPixelText);
 }
 
 static Event mouseMove(PointF pt) {
@@ -112,6 +113,47 @@ static Event mouseRelease(PointF pt) {
     event.button = MouseButton::Left;
     event.point  = pt;
     return event;
+}
+
+TEST_CASE("Focus loss invalidates the entire focus frame") {
+    const float savedPixelRatio = pixelRatio();
+    SCOPE_EXIT { pixelRatio() = savedPixelRatio; };
+    pixelRatio() = 1.f;
+    InputQueue input;
+    WidgetTree tree(&input);
+    tree.disableTransitions();
+    OffscreenCanvas offscreen({ 200, 100 }, 1.f, { .subPixelText = false });
+    auto widget = rcnew Widget{ dimensions = { 80, 40 }, tabStop = true };
+    tree.setViewportRectangle({ 0, 0, 200, 100 });
+    tree.setRoot(rcnew Container{ widget });
+    tree.update();
+    input.setFocus(widget, true);
+    tree.update();
+    const Rectangle focusedRect = widget->adjustedRect();
+    REQUIRE(offscreen.beginPaint());
+    tree.paint(offscreen.canvas(), Palette::transparent, true);
+    REQUIRE(offscreen.endPaint());
+
+    input.resetFocus();
+    REQUIRE(widget->adjustedRect() != focusedRect);
+    CHECK(tree.paintRect().intersection(focusedRect) == focusedRect);
+}
+
+TEST_CASE("PopupButton handles input without a popup") {
+    class TestPopupButton : public PopupButton {
+    public:
+        using PopupButton::onEvent;
+    };
+
+    auto button = rcnew TestPopupButton{};
+    Event press = mousePress({ 10, 10 });
+    Event enter = EventKeyPressed{ EventKey{ {}, KeyCode::Enter } };
+    Event space = EventKeyPressed{ EventKey{ {}, KeyCode::Space } };
+    Event escape = EventKeyPressed{ EventKey{ {}, KeyCode::Escape } };
+    CHECK_NOTHROW(button->onEvent(press));
+    CHECK_NOTHROW(button->onEvent(enter));
+    CHECK_NOTHROW(button->onEvent(space));
+    CHECK_NOTHROW(button->onEvent(escape));
 }
 
 TEST_CASE("Widget Text") {
@@ -136,6 +178,42 @@ TEST_CASE("Widget Text aligned and rotated") {
                {}, { 160, 240 });
 }
 
+TEST_CASE("TextEditor RTL hit testing follows aligned layout coordinates") {
+    static bool fontRegistered = false;
+    if (!fontRegistered) {
+        REQUIRE(fonts.has_value());
+        REQUIRE(fonts
+                    ->addFontFromFile(fs::path(PROJECT_SOURCE_DIR) / "resources" / "fonts" /
+                                          "GoNotoKurrent-Regular.ttf",
+                                      "WidgetRTLTest")
+                    .has_value());
+        fontRegistered = true;
+    }
+
+    const std::string arabicText          = utf32ToUtf8(U"\u0627\u0644\u0639\u0631\u0628\u064a\u0629");
+    const size_t arabicCharacterCount = utf8ToUtf32(arabicText).size();
+    auto editor = rcnew TextEditor{
+        text           = arabicText,
+        fontFamily     = "WidgetRTLTest",
+        fontSize       = 24_dpx,
+        minDimensions  = { 240_dpx, 60_dpx },
+        maxDimensions  = { 240_dpx, 60_dpx },
+        textAlign      = TextAlign::Start,
+    };
+
+    InputQueue input;
+    WidgetTree tree(&input);
+    tree.setViewportRectangle({ Point{}, Size{ 320, 100 } });
+    tree.setRoot(rcnew Container{ editor });
+    tree.rescale();
+    tree.update();
+
+    const Rectangle client = editor->clientRect();
+    const float y           = static_cast<float>(client.center().y);
+    CHECK(editor->caretToOffset({ static_cast<float>(client.x2) - 1.f, y }) == 0);
+    CHECK(editor->caretToOffset({ static_cast<float>(client.x1) + 1.f, y }) == arabicCharacterCount);
+}
+
 TEST_CASE("Widget Text autosize and empty") {
     widgetTest("widget-text-autosize",
                rcnew Text{
@@ -145,7 +223,8 @@ TEST_CASE("Widget Text autosize and empty") {
                    maxDimensions = { 240_dpx, 80_dpx },
                },
                {}, { 240, 80 });
-    widgetTest("widget-text-empty", rcnew Text{ "", wordWrap = true });
+    widgetTest("widget-text-empty", rcnew Text{ "", wordWrap = true }, {}, defaultSize, defaultPixelRatio,
+               defaultWindowColor, false);
 }
 
 TEST_CASE("Widget Button") {
@@ -214,7 +293,7 @@ TEST_CASE("Widget Button with SVG") {
     105.82a11 11 0 0 0 .13 1.75H32.7a1.75 1.75 0 0 1 0-3.5h70.58a11 11 0 0 0-.13 1.75z"
     fill="#b5dcff"/></svg>)SVG",
                    dimensions = { 24, 24 },
-               } });
+               } }, {}, defaultSize, defaultPixelRatio, defaultWindowColor, false);
 }
 
 TEST_CASE("Widget ComboBox Text") {
@@ -248,7 +327,7 @@ TEST_CASE("Widget ComboBox Color") {
                        rcnew ColorView{ Palette::Standard::yellow },
                    },
                },
-               {}, { 360, 360 });
+               {}, { 360, 360 }, defaultPixelRatio, defaultWindowColor, false);
 }
 
 TEST_CASE("Widget ComboBox Gradient") {
@@ -280,27 +359,29 @@ TEST_CASE("Widget ComboBox Gradient") {
 }
 
 TEST_CASE("Widget Knob") {
-    widgetTest("widget-knob", rcnew Knob{ value = 0.5f, minimum = 0, maximum = 1 });
+    widgetTest("widget-knob", rcnew Knob{ value = 0.5f, minimum = 0, maximum = 1 }, {}, defaultSize,
+               defaultPixelRatio, defaultWindowColor, false);
 }
 
 TEST_CASE("Widget Slider") {
-    widgetTest("widget-slider", rcnew Slider{ width = 160_apx, value = 50, minimum = 0, maximum = 100 });
+    widgetTest("widget-slider", rcnew Slider{ width = 160_apx, value = 50, minimum = 0, maximum = 100 }, {},
+               defaultSize, defaultPixelRatio, defaultWindowColor, false);
 }
 
 TEST_CASE("Widget Shadow") {
     widgetTest("widget-shadow1",
                rcnew Widget{ dimensions = { 240, 240 }, shadowSize = 8.f, shadowColor = Palette::black,
                              backgroundColor = Palette::white },
-               {}, { 320, 320 }, 1, Palette::white);
+               {}, { 320, 320 }, 1, Palette::white, false);
     widgetTest("widget-shadow2",
                rcnew Widget{ dimensions = { 240, 240 }, shadowSize = 8.f, shadowOffset = { 2.f, 2.f },
                              shadowColor = Palette::black, backgroundColor = Palette::white },
-               {}, { 320, 320 }, 1, Palette::white);
+               {}, { 320, 320 }, 1, Palette::white, false);
     widgetTest("widget-shadow3",
                rcnew Widget{ dimensions = { 240, 240 }, borderRadius = 10, shadowSize = 16.f,
                              shadowSpread = 10, shadowColor = Palette::black,
                              backgroundColor = Palette::white },
-               {}, { 320, 320 }, 1, Palette::white);
+               {}, { 320, 320 }, 1, Palette::white, false);
 }
 
 using namespace std::literals::chrono_literals;

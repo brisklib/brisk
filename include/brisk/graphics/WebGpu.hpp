@@ -20,11 +20,17 @@
  */
 #pragma once
 
+#include <brisk/core/Brisk.h>
+
 #ifndef BRISK_WEBGPU
 #error "Brisk was not compiled with WebGPU support"
 #endif
 
+#ifdef BRISK_EMSCRIPTEN
+#include <webgpu/webgpu_cpp.h>
+#else
 #include <dawn/webgpu_cpp.h>
+#endif
 
 #include <brisk/graphics/Canvas.hpp>
 #include <brisk/graphics/Image.hpp>

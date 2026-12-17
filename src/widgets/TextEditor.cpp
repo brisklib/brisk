@@ -32,6 +32,18 @@
 
 namespace Brisk {
 
+static TextLayoutAlignment toTextLayoutAlignment(TextAlign alignment) {
+    switch (alignment) {
+    case TextAlign::Start:
+        return TextLayoutAlignment::Start;
+    case TextAlign::Center:
+        return TextLayoutAlignment::Center;
+    case TextAlign::End:
+        return TextLayoutAlignment::End;
+    }
+    return TextLayoutAlignment::Start;
+}
+
 static std::u32string normalizeCompose(std::u32string str) {
     return str;
 }
@@ -169,8 +181,12 @@ CaretIndex TextEditor::caretAtPoint(PointF pt) const {
 }
 
 PointF TextEditor::textOrigin() const {
-    PointF alignment{ toFloatAlign(m_textAlign), toFloatAlign(m_textVerticalAlign) };
-    return PointF(m_clientRect.at(alignment)) - PointF(m_visibleOffset);
+    const RectangleF bounds = m_textLayout.bounds();
+    const float vertical     = toFloatAlign(m_textVerticalAlign);
+    return { static_cast<float>(m_clientRect.x1) - m_visibleOffset.x,
+             static_cast<float>(m_clientRect.y1) +
+                 (static_cast<float>(m_clientRect.height()) - bounds.height()) * vertical - bounds.y1 -
+                 m_visibleOffset.y };
 }
 
 void TextEditor::moveCursor(MoveCursor move, bool select) {
@@ -257,23 +273,20 @@ void TextEditor::paint(Canvas& canvas) const {
     selection.min              = std::clamp(selection.min, 0u, (uint32_t)m_cachedText.size());
     selection.max              = std::clamp(selection.max, 0u, (uint32_t)m_cachedText.size());
 
-    PointF alignment{ toFloatAlign(m_textAlign), toFloatAlign(m_textVerticalAlign) };
-
     ColorW textColor = m_color.current;
     if (isPlaceholder)
         textColor = textColor.multiplyAlpha(0.5f);
 
     canvas.setFillColor(ColorW(Palette::Standard::indigo).multiplyAlpha(isFocused() ? 0.85f : 0.5f));
-    Point pos = Point(textOrigin());
-    canvas.fillTextSelection(pos, alignment, m_textLayout, selection);
+    const PointF pos = textOrigin();
+    canvas.fillTextSelection(pos, m_textLayout, selection);
     canvas.setFillColor(textColor);
-    canvas.fillText(pos, alignment, m_textLayout);
+    canvas.fillText(pos, m_textLayout);
 
     if (isFocused() && m_blinkState && !isDisabled()) {
         const RectangleF caret = m_textLayout.caretRect(caretIndex(), 1_dp);
         if (!caret.empty()) {
-            const RectangleF bounds = m_textLayout.bounds();
-            const PointF offset     = PointF(pos) - PointF(bounds.size()) * alignment;
+            const PointF offset     = pos;
             const RectangleF translated{ caret.x1 + offset.x, caret.y1 + offset.y, caret.x2 + offset.x,
                                          caret.y2 + offset.y };
             canvas.setFillColor(textColor);
@@ -314,14 +327,12 @@ void TextEditor::makeCursorVisible() {
     if (lineIndex >= m_textLayout.lineCount())
         return;
     const Rectangle caretRect = m_textLayout.caretRect(caretIndex(), 1_dp).roundOutward();
-    const PointF alignment{ toFloatAlign(m_textAlign), toFloatAlign(m_textVerticalAlign) };
-    const PointF layoutOffset =
-        PointF(m_clientRect.at(alignment)) - PointF(m_visibleOffset) - PointF(bounds) * alignment;
-    const RectangleF visibleCaret{ caretRect.x1 + layoutOffset.x, caretRect.y1 + layoutOffset.y,
-                                   caretRect.x2 + layoutOffset.x, caretRect.y2 + layoutOffset.y };
+    const PointF origin        = textOrigin();
+    const RectangleF visibleCaret{ caretRect.x1 + origin.x, caretRect.y1 + origin.y,
+                                   caretRect.x2 + origin.x, caretRect.y2 + origin.y };
 
     const auto keepVisible = [](float caretStart, float caretEnd, float clientStart, float clientEnd,
-                                int32_t& offset) {
+                                int32_t& offset, bool allowNegative) {
         if (caretStart < clientStart && caretEnd > clientEnd) {
             // An oversized caret cannot fit; show its center in the client rectangle.
             offset += static_cast<int32_t>(
@@ -331,11 +342,13 @@ void TextEditor::makeCursorVisible() {
         } else if (caretEnd > clientEnd) {
             offset += static_cast<int32_t>(std::lround(caretEnd - clientEnd));
         }
-        offset = std::max(0, offset);
+        if (!allowNegative) {
+            offset = std::max(0, offset);
+        }
     };
 
-    keepVisible(visibleCaret.x1, visibleCaret.x2, m_clientRect.x1, m_clientRect.x2, m_visibleOffset.x);
-    keepVisible(visibleCaret.y1, visibleCaret.y2, m_clientRect.y1, m_clientRect.y2, m_visibleOffset.y);
+    keepVisible(visibleCaret.x1, visibleCaret.x2, m_clientRect.x1, m_clientRect.x2, m_visibleOffset.x, true);
+    keepVisible(visibleCaret.y1, visibleCaret.y2, m_clientRect.y1, m_clientRect.y2, m_visibleOffset.y, false);
 
     invalidate();
 }
@@ -680,9 +693,10 @@ void TextEditor::updateGraphemes() {
         m_cachedFont, TextWithOptions{ m_text.empty() ? utf8ToUtf32(m_placeholder) : m_cachedText, options });
     TextLayoutOptions layoutOptions;
     layoutOptions.maxLineWidth = std::max(0.f, static_cast<float>(m_clientRect.width()));
-    layoutOptions.alignment    = TextLayoutAlignment::Start;
+    layoutOptions.alignment    = toTextLayoutAlignment(m_textAlign);
     m_textLayout               = m_shapedText.layout(layoutOptions);
     m_cachedLayoutWidth        = layoutOptions.maxLineWidth;
+    m_cachedTextAlign          = m_textAlign;
 }
 
 void TextEditor::updateState() {
@@ -698,7 +712,8 @@ void TextEditor::updateState() {
         m_cachedFont = font();
         updateGraphemes();
     } else if (m_textLayout.lineCount() == 0 ||
-               m_cachedLayoutWidth != static_cast<float>(m_clientRect.width())) {
+               m_cachedLayoutWidth != static_cast<float>(m_clientRect.width()) ||
+               m_cachedTextAlign != m_textAlign) {
         updateGraphemes();
     }
     normalizeCursor(textLength);

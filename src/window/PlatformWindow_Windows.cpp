@@ -298,6 +298,7 @@ long long PlatformWindow::windowProc(MsgParams params) {
         if (!m_mouseState.any())
             SetCapture(m_data->hWnd);
 
+        m_data->mousePos = { GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) };
         bool handled = mouseEvent(button, action, getKeyMods(), m_data->mousePos);
 
         if (!m_mouseState.any())
@@ -923,7 +924,7 @@ static HICON createIcon(const ImageAccess<ImageFormat::RGBA, AccessMode::R>& ima
 }
 
 Rc<SystemCursor> PlatformCursors::cursorFromImage(const Rc<Image>& image, Point point, float scale) {
-    return rcnew SystemCursor{ createIcon(image->mapRead<ImageFormat::RGBA>(), point.x, point.y, true) };
+    return rcnew SystemCursor{ createIcon(image->mapRead<ImageFormat::RGBA>(), point.x, point.y, false) };
 }
 
 Rc<SystemCursor> PlatformCursors::getSystemCursor(Cursor shape) {
@@ -976,7 +977,7 @@ Rc<SystemCursor> PlatformCursors::getSystemCursor(Cursor shape) {
 void PlatformWindow::setCursor(Cursor cursor) {
     m_cursor = Internal::platformCursors.getCursor(cursor, m_scale);
 
-    if (cursor != Cursor::NotSet)
+    if (m_cursor && m_cursor->cursor)
         SetCursor(m_cursor->cursor);
     else
         SetCursor(LoadCursorW(NULL, IDC_ARROW));

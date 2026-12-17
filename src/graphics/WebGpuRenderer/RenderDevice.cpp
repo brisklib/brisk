@@ -31,6 +31,10 @@
 #include "RenderEncoder.hpp"
 #include "WindowRenderTarget.hpp"
 
+#ifdef BRISK_EMSCRIPTEN
+#include <emscripten.h>
+#endif
+
 #ifdef BRISK_WINDOWS
 #include <dawn/native/D3DBackend.h>
 
@@ -39,6 +43,7 @@
 
 namespace Brisk {
 
+#ifndef BRISK_EMSCRIPTEN
 static fs::path gpuCacheFolder() {
     fs::path folder = defaultFolder(DefaultFolder::AppUserData) / "gpu_cache";
     std::error_code ec;
@@ -62,10 +67,88 @@ static void storeCached(std::span<const std::byte> keyBytes, std::span<const std
     auto hash   = sha256(keyBytes);
     std::ignore = writeBytes(gpuCacheFolder() / toHex(hash), valueBytes);
 }
+#endif
 
 bool RenderDeviceWebGpu::createDevice() {
     ensureOnRenderThread();
 
+#ifdef BRISK_EMSCRIPTEN
+    m_instance = wgpu::CreateInstance();
+    if (!m_instance)
+        return false;
+
+    wgpu::RequestAdapterOptions options{};
+    options.powerPreference = staticMap(
+        m_deviceSelection, RendererDeviceSelection::HighPerformance, wgpu::PowerPreference::HighPerformance,
+        RendererDeviceSelection::LowPower, wgpu::PowerPreference::LowPower, wgpu::PowerPreference::Undefined);
+    bool adapterDone = false;
+    m_instance.RequestAdapter(&options, wgpu::CallbackMode::AllowSpontaneous,
+                              [&adapterDone, this](wgpu::RequestAdapterStatus status, wgpu::Adapter adapter,
+                                                   wgpu::StringView message) {
+                                  if (status == wgpu::RequestAdapterStatus::Success)
+                                      m_adapter = std::move(adapter);
+                                  else
+                                      BRISK_LOG_ERROR("WebGPU adapter request failed: {}",
+                                                      std::string_view(message));
+                                  adapterDone = true;
+                              });
+    while (!adapterDone)
+        emscripten_sleep(0);
+    if (!m_adapter)
+        return false;
+
+    m_dualSourceBlendingSupported = m_adapter.HasFeature(wgpu::FeatureName::DualSourceBlending);
+    m_float32FilterableSupported  = m_adapter.HasFeature(wgpu::FeatureName::Float32Filterable);
+    std::vector<wgpu::FeatureName> features;
+    if (m_dualSourceBlendingSupported)
+        features.push_back(wgpu::FeatureName::DualSourceBlending);
+    if (m_float32FilterableSupported)
+        features.push_back(wgpu::FeatureName::Float32Filterable);
+    m_float32BlendableSupported = m_adapter.HasFeature(wgpu::FeatureName::Float32Blendable);
+    if (m_float32BlendableSupported)
+        features.push_back(wgpu::FeatureName::Float32Blendable);
+    m_unorm16Supported = m_adapter.HasFeature(wgpu::FeatureName::TextureFormatsTier1);
+    if (m_unorm16Supported)
+        features.push_back(wgpu::FeatureName::TextureFormatsTier1);
+    else if (m_adapter.HasFeature(wgpu::FeatureName::Unorm16TextureFormats)) {
+        m_unorm16Supported = true;
+        features.push_back(wgpu::FeatureName::Unorm16TextureFormats);
+    }
+    wgpu::DeviceDescriptor desc{};
+    desc.requiredFeatureCount = features.size();
+    desc.requiredFeatures     = features.data();
+    desc.SetDeviceLostCallback(
+        wgpu::CallbackMode::AllowSpontaneous,
+        [state = m_gpuState](const wgpu::Device&, wgpu::DeviceLostReason, wgpu::StringView) {
+            if (state->lost.exchange(true, std::memory_order_acq_rel))
+                return;
+            state->generation.fetch_add(1, std::memory_order_acq_rel);
+            std::vector<DeviceLostCallback> callbacks;
+            {
+                std::lock_guard lock(state->mutex);
+                callbacks = state->callbacks;
+            }
+            for (auto& callback : callbacks)
+                if (callback)
+                    callback();
+        });
+    desc.SetUncapturedErrorCallback([](const wgpu::Device&, wgpu::ErrorType type, wgpu::StringView message) {
+        BRISK_LOG_ERROR("WGPU Error: {} {}", static_cast<uint32_t>(type), std::string_view(message));
+    });
+    bool deviceDone = false;
+    m_adapter.RequestDevice(
+        &desc, wgpu::CallbackMode::AllowSpontaneous,
+        [&deviceDone, this](wgpu::RequestDeviceStatus status, wgpu::Device device, wgpu::StringView message) {
+            if (status == wgpu::RequestDeviceStatus::Success)
+                m_device = std::move(device);
+            else
+                BRISK_LOG_ERROR("WebGPU device request failed: {}", std::string_view(message));
+            deviceDone = true;
+        });
+    while (!deviceDone)
+        emscripten_sleep(0);
+    return static_cast<bool>(m_device);
+#else
     const char* instanceToggles[] = {
         "allow_unsafe_apis",
     };
@@ -227,6 +310,7 @@ bool RenderDeviceWebGpu::createDevice() {
 #endif
 
     return true;
+#endif // BRISK_EMSCRIPTEN
 }
 
 RenderDeviceWebGpu::RenderDeviceWebGpu(RendererDeviceSelection deviceSelection, NativeDisplayHandle display)
@@ -250,6 +334,23 @@ status<RenderDeviceError> RenderDeviceWebGpu::init() {
     }
 
     auto wgslShader = Resources::loadText("webgpu/webgpu.wgsl");
+#ifdef BRISK_EMSCRIPTEN
+    if (!m_dualSourceBlendingSupported) {
+        auto replace = [&wgslShader](std::string_view from, std::string_view to) {
+            const auto pos = wgslShader.find(from);
+            BRISK_ASSERT(pos != std::string::npos);
+            if (pos != std::string::npos)
+                wgslShader.replace(pos, from.size(), to);
+        };
+        replace("enable dual_source_blending;", "");
+        replace("@location(0) @blend_src(0) color:", "color:");
+        replace("@location(0) @blend_src(1) blend:", "blend:");
+        replace("@fragment /**/fn fragmentMain(in: VertexOutput) -> FragOut",
+                "fn fragmentMainFallback(in: VertexOutput) -> FragOut");
+        wgslShader += "\n@fragment fn fragmentMain(in: VertexOutput) -> @location(0) vec4<f32> { return "
+                      "fragmentMainFallback(in).color; }\n";
+    }
+#endif
 
     wgpu::ShaderSourceWGSL wgslDesc{};
     wgslDesc.code = std::string_view(wgslShader);
@@ -313,7 +414,8 @@ status<RenderDeviceError> RenderDeviceWebGpu::init() {
             .visibility = wgpu::ShaderStage::Fragment,
             .texture =
                 wgpu::TextureBindingLayout{
-                    .sampleType = wgpu::TextureSampleType::Float,
+                    .sampleType = m_float32FilterableSupported ? wgpu::TextureSampleType::Float
+                                                               : wgpu::TextureSampleType::UnfilterableFloat,
                 },
         },
         wgpu::BindGroupLayoutEntry{
@@ -360,10 +462,18 @@ status<RenderDeviceError> RenderDeviceWebGpu::init() {
     createSamplers();
 
     wgpu::Limits limits;
+#ifdef BRISK_EMSCRIPTEN
+    if (m_device.GetLimits(&limits) != wgpu::Status::Success) {
+#else
     if (!m_device.GetLimits(&limits)) {
+#endif
         return unexpected(RenderDeviceError::Unsupported);
     }
 
+#ifdef BRISK_EMSCRIPTEN
+    if (limits.maxTextureDimension2D < Internal::max2DTextureSize)
+        return unexpected(RenderDeviceError::Unsupported);
+#endif
     m_limits.maxGradients = 1024;
     m_limits.maxAtlasSize =
         std::min(limits.maxTextureDimension2D * limits.maxTextureDimension2D, 128u * 1048576u);
@@ -477,6 +587,11 @@ expected<Rc<WindowRenderTarget>, GpuError> RenderDeviceWebGpu::createWindowTarge
     const NativeWindow* window, PixelType type, DepthStencilType depthStencil, int samples) {
     ensureOnRenderThread();
     BRISK_ASSERT(window);
+#ifdef BRISK_EMSCRIPTEN
+    if ((type != PixelType::U8 && type != PixelType::U8Gamma) || depthStencil != DepthStencilType::None ||
+        samples != 1)
+        return unexpected(GpuError::UnsupportedFormat);
+#endif
     auto target = rcnew WindowRenderTargetWebGpu(shared_from_this(), window, type, depthStencil, samples);
     if (!target->valid())
         return unexpected(valid() ? GpuError::UnsupportedFormat : GpuError::DeviceLost);
@@ -490,6 +605,12 @@ expected<Rc<ImageRenderTarget>, GpuError> RenderDeviceWebGpu::createImageTarget(
     ensureOnRenderThread();
     if (frameSize.width <= 0 || frameSize.height <= 0 || frameSize.longestSide() >= 16384)
         return unexpected(GpuError::SizeExceedsLimit);
+#ifdef BRISK_EMSCRIPTEN
+    if ((type == PixelType::U16 && !m_unorm16Supported) ||
+        (type == PixelType::F32 && (!m_float32FilterableSupported || !m_float32BlendableSupported)) ||
+        depthStencil != DepthStencilType::None || samples != 1)
+        return unexpected(GpuError::UnsupportedFormat);
+#endif
     auto target = rcnew ImageRenderTargetWebGpu(shared_from_this(), frameSize, type, depthStencil, samples);
     if (!target->valid())
         return unexpected(valid() ? GpuError::UnsupportedFormat : GpuError::DeviceLost);
@@ -514,6 +635,7 @@ RenderDeviceWebGpu::~RenderDeviceWebGpu() {
     m_dummyTexture     = nullptr;
     m_dummyTextureView = nullptr;
 
+#ifndef BRISK_EMSCRIPTEN
     if (m_instance)
         m_instance.ProcessEvents();
 
@@ -522,6 +644,7 @@ RenderDeviceWebGpu::~RenderDeviceWebGpu() {
 
     std::ignore     = m_instance.MoveToCHandle(); // Avoid reference decrement
     m_nativeInstance.reset();
+#endif
 }
 
 expected<void, GpuError> RenderDeviceWebGpu::updateBackBuffer(BackBufferWebGpu& buffer, PixelType type,
@@ -535,6 +658,15 @@ expected<void, GpuError> RenderDeviceWebGpu::updateBackBuffer(BackBufferWebGpu& 
 
 void RenderDeviceWebGpu::wait() {
     ensureOnRenderThread();
+#ifdef BRISK_EMSCRIPTEN
+    bool done = false;
+    m_device.GetQueue().OnSubmittedWorkDone(wgpu::CallbackMode::AllowSpontaneous,
+                                            [&done](wgpu::QueueWorkDoneStatus, wgpu::StringView) {
+                                                done = true;
+                                            });
+    while (!done)
+        emscripten_sleep(0);
+#else
     wgpu::FutureWaitInfo future;
     future.future = m_device.GetQueue().OnSubmittedWorkDone(
         wgpu::CallbackMode::AllowProcessEvents,
@@ -542,6 +674,7 @@ void RenderDeviceWebGpu::wait() {
     m_instance.ProcessEvents();
     m_instance.WaitAny(1, &future, 1'000'000'000); // 1 second
     m_instance.ProcessEvents();
+#endif
 }
 
 expected<void, GpuError> RenderDeviceWebGpu::createImageBackend(Rc<Image> image) {
@@ -552,6 +685,11 @@ expected<void, GpuError> RenderDeviceWebGpu::createImageBackend(Rc<Image> image)
     if (wgFormat(image->pixelType(), image->pixelFormat()) == wgpu::TextureFormat::Undefined) {
         return unexpected(GpuError::UnsupportedFormat);
     }
+#ifdef BRISK_EMSCRIPTEN
+    if ((image->pixelType() == PixelType::U16 && !m_unorm16Supported) ||
+        (image->pixelType() == PixelType::F32 && !m_float32FilterableSupported))
+        return unexpected(GpuError::UnsupportedFormat);
+#endif
     auto result = getOrCreateBackend(shared_from_this(), std::move(image), true, false);
     if (!result)
         return unexpected(result.error());

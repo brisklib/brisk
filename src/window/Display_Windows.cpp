@@ -142,7 +142,7 @@ private:
     DISPLAY_DEVICEW m_display;
     DEVMODEW m_mode{ .dmSize = sizeof(DEVMODEW) };
     Size m_physSize{};
-    int m_dpi;
+    int m_dpi = USER_DEFAULT_SCREEN_DPI;
     HMONITOR m_handle{};
     Rectangle m_rect{};
     Rectangle m_workarea{};
@@ -229,6 +229,8 @@ void Internal::updateDisplays() {
     mustBeMainThread();
     std::unique_lock lk(displayMutex);
     ++counter;
+    primaryDisplay = nullptr;
+    friendlyNames.clear();
     retrieveFriendlyNames();
     for (int adapter = 0;; adapter++) {
         DISPLAY_DEVICEW adapterDevice{ .cb = sizeof(DISPLAY_DEVICEW) };
@@ -259,10 +261,10 @@ void Internal::updateDisplays() {
                 mon.display = rcnew DisplayMSWin(adapterId, displayId, adapterDevice, displayDevice);
             }
             std::unique_lock lk(mon.display->m_mutex);
-            if (display == 0 && (adapterDevice.StateFlags & DISPLAY_DEVICE_PRIMARY_DEVICE)) {
-                mon.display->m_flags |= DisplayFlags::Primary;
+            const bool isPrimary = display == 0 && (adapterDevice.StateFlags & DISPLAY_DEVICE_PRIMARY_DEVICE);
+            mon.display->m_flags = isPrimary ? DisplayFlags::Primary : DisplayFlags::None;
+            if (isPrimary)
                 primaryDisplay = mon.display;
-            }
             mon.display->update();
             mon.display->m_counter = counter;
         }
@@ -301,15 +303,15 @@ void DisplayMSWin::update() {
     if (res == S_OK && ti.rateRefresh.uiNumerator > 0 && ti.rateRefresh.uiDenominator > 0) {
         m_frameDuration = { static_cast<int32_t>(ti.rateRefresh.uiDenominator),
                             static_cast<int32_t>(ti.rateRefresh.uiNumerator) };
-    } else {
+    } else if (m_mode.dmDisplayFrequency > 1) {
         m_frameDuration = { 1, static_cast<int32_t>(m_mode.dmDisplayFrequency) };
     }
 
     EnumDisplayMonitors(nullptr, nullptr, &monitorCallback, (LPARAM)this);
 
-    SizeOf<UINT> dpi;
-    GetDpiForMonitor(m_handle, MDT_EFFECTIVE_DPI, &dpi.x, &dpi.y);
-    m_dpi = dpi.longestSide();
+    SizeOf<UINT> dpi{};
+    if (SUCCEEDED(GetDpiForMonitor(m_handle, MDT_EFFECTIVE_DPI, &dpi.x, &dpi.y)) && dpi.longestSide() > 0)
+        m_dpi = dpi.longestSide();
 }
 
 DisplayMSWin::DisplayMSWin(std::string adapterId, std::string displayId, const DISPLAY_DEVICEW& adapter,

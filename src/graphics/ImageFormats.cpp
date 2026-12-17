@@ -25,7 +25,7 @@
 namespace Brisk {
 
 std::optional<ImageCodec> guessImageCodec(BytesView bytes) {
-    if (bytes.size() <= 4)
+    if (bytes.size() < 4)
         return std::nullopt;
     FourCC cc = readFromBytes<FourCC>(bytes);
     if (cc.matches("\x42\x4D??")) {
@@ -73,7 +73,7 @@ expected<Rc<Image>, ImageIoError> imageDecode(ImageCodec codec, BytesView bytes,
     case ImageCodec::WEBP:
         return webpDecode(bytes, format, premultiplyAlpha);
     default:
-        return {};
+        return unexpected(ImageIoError::InvalidFormat);
     }
 }
 

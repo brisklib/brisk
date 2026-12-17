@@ -20,7 +20,6 @@
  */
 #include <charconv>
 #include <list>
-#include <map>
 #include <system_error>
 #include <unordered_map>
 
@@ -452,11 +451,10 @@ TextLayout ShapedText::layout(const TextLayoutOptions& options) const {
 
     const auto& document                      = *m_impl;
     const TextEngine::TextAlignment alignment = toTextLayoutAlignment(options.alignment);
-    const TextEngine::LayoutUnit maxWidth =
-        m_impl->options && TextOptions::SingleLine
-            ? TextEngine::kInfinity
-            : (std::isfinite(options.maxLineWidth) ? TextEngine::fromFloat(options.maxLineWidth)
-                                                   : TextEngine::kInfinity);
+    const TextEngine::LayoutUnit maxWidth = std::isfinite(options.maxLineWidth)
+                                                ? TextEngine::fromFloat(options.maxLineWidth)
+                                                : TextEngine::kInfinity;
+    const bool allowSoftWrap = !(m_impl->options && TextOptions::SingleLine);
     const TextEngine::LayoutUnit indent = TextEngine::fromFloat(options.firstLineIndent);
     const TextEngine::LayoutUnit tabInterval =
         options.tabWidth > 0.f ? TextEngine::fromFloat(options.tabWidth) : document.defaultTabInterval;
@@ -464,7 +462,7 @@ TextLayout ShapedText::layout(const TextLayoutOptions& options) const {
     const TextEngine::DocumentLayout engineLayout = TextEngine::layoutPreparedDocument(
         document.prepared, std::span<const TextEngine::TextAlignment>(&alignment, 1), maxWidth, tabStops,
         std::span<const TextEngine::LayoutUnit>(&indent, 1),
-        options.allowBreakAnywhere || (m_impl->options && TextOptions::WrapAnywhere));
+        options.allowBreakAnywhere || (m_impl->options && TextOptions::WrapAnywhere), allowSoftWrap);
 
     auto result           = std::make_shared<TextLayout::Impl>();
     result->document      = m_impl;
@@ -1377,13 +1375,14 @@ std::vector<OsFont> FontManager::installedFonts(bool rescan) const {
 
 bool FontManager::addSystemFont(std::string alias) {
     lock_quard_cond lk(m_lock);
-    fs::path path = fontFolders().front();
 #ifdef BRISK_WINDOWS
+    fs::path path = fontFolders().front();
     return addFontFromFile(path / "segoeui.ttf", alias).has_value() &&
            addFontFromFile(path / "segoeuii.ttf", alias).has_value() &&
            addFontFromFile(path / "segoeuib.ttf", alias).has_value() &&
            addFontFromFile(path / "segoeuiz.ttf", alias).has_value();
 #elif defined BRISK_MACOS
+    fs::path path = fontFolders().front();
     return addFontFromFile(path / "SFNS.ttf", alias).has_value() &&
            addFontFromFile(path / "SFNSItalic.ttf", alias).has_value();
 #else

@@ -35,12 +35,12 @@ expected<ImageBackendD3d11*, GpuError> getOrCreateBackend(Rc<RenderDeviceD3d11> 
     if (backend && imageBackend->device()->backend() == RendererBackend::D3d11)
         return backend;
 
-    ImageBackendD3d11* newBackend =
-        new ImageBackendD3d11(std::move(device), image.get(), uploadImage, renderTarget);
-    Internal::setBackend(image, newBackend);
+    auto newBackend = std::make_unique<ImageBackendD3d11>(device, image.get(), uploadImage, renderTarget);
     if (!newBackend->valid())
         return unexpected(device->valid() ? GpuError::OutOfMemory : GpuError::DeviceLost);
-    return newBackend;
+    auto* result = newBackend.get();
+    Internal::setBackend(image, newBackend.release());
+    return result;
 }
 
 ImageBackendD3d11::ImageBackendD3d11(Rc<RenderDeviceD3d11> device, Image* image, bool uploadImage,

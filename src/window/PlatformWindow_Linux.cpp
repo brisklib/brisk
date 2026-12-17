@@ -104,6 +104,8 @@ bool PlatformWindow::createWindow() {
     Size size   = max(m_windowSize, Size{ 1, 1 });
 
     m_data->win = glfwCreateWindow(size.width, size.height, m_window->m_title.c_str(), nullptr, nullptr);
+    if (!m_data->win)
+        return false;
     glfwSetWindowUserPointer(m_data->win, this);
     glfwSetWindowSize(m_data->win, size.width, size.height);
     if (m_position.x != dontCare && m_position.y != dontCare) {
@@ -190,7 +192,8 @@ bool PlatformWindow::createWindow() {
 PlatformWindow::~PlatformWindow() {
     std::erase(platformWindows, this);
 
-    glfwDestroyWindow(m_data->win);
+    if (m_data->win)
+        glfwDestroyWindow(m_data->win);
     m_data->win = nullptr;
 }
 
@@ -204,10 +207,7 @@ PlatformWindow::PlatformWindow(Window* window, Size windowSize, Point position, 
     BRISK_ASSERT(m_window);
 
     bool created = createWindow();
-    if (!created) {
-        BRISK_LOG_ERROR("Linux: Failed to create window");
-        return;
-    }
+    BRISK_ASSERT_MSG("Linux: Failed to create window", created);
 
     setWindowIcon();
     updateSize();
@@ -217,7 +217,7 @@ PlatformWindow::PlatformWindow(Window* window, Size windowSize, Point position, 
 }
 
 void PlatformWindow::setTitle(std::string_view title) {
-    glfwSetWindowTitle(m_data->win, std::string(m_window->m_title).c_str());
+    glfwSetWindowTitle(m_data->win, std::string(title).c_str());
 }
 
 void PlatformWindow::setSize(Size size) {
@@ -240,19 +240,17 @@ void PlatformWindow::setStyle(WindowStyle windowStyle) {
         releaseButtonsAndKeys();
     }
     m_windowStyle = windowStyle;
-    glfwWindowHint(GLFW_DECORATED, m_windowStyle && WindowStyle::Undecorated ? GLFW_FALSE : GLFW_TRUE);
-    glfwWindowHint(GLFW_FLOATING, m_windowStyle && WindowStyle::TopMost ? GLFW_TRUE : GLFW_FALSE);
-    glfwWindowHint(GLFW_RESIZABLE, m_windowStyle && WindowStyle::Resizable ? GLFW_TRUE : GLFW_FALSE);
+    glfwSetWindowAttrib(m_data->win, GLFW_DECORATED, m_windowStyle && WindowStyle::Undecorated ? GLFW_FALSE : GLFW_TRUE);
+    glfwSetWindowAttrib(m_data->win, GLFW_FLOATING, m_windowStyle && WindowStyle::TopMost ? GLFW_TRUE : GLFW_FALSE);
+    glfwSetWindowAttrib(m_data->win, GLFW_RESIZABLE, m_windowStyle && WindowStyle::Resizable ? GLFW_TRUE : GLFW_FALSE);
 }
 
 bool PlatformWindow::cursorInContentArea() const {
     PointOf<double> cur;
-    PointOf<int> pos;
     SizeOf<int> size;
     glfwGetCursorPos(m_data->win, &cur.x, &cur.y);
     glfwGetWindowSize(m_data->win, &size.x, &size.y);
-    glfwGetWindowPos(m_data->win, &pos.x, &pos.y);
-    return RectangleF(pos, size).contains(PointF(cur));
+    return RectangleF(Point{}, size).contains(PointF(cur));
 }
 
 namespace Internal {
@@ -322,8 +320,7 @@ Rc<SystemCursor> PlatformCursors::getSystemCursor(Cursor shape) {
 
 void PlatformWindow::setCursor(Cursor cursor) {
     m_cursor = Internal::platformCursors.getCursor(cursor, m_scale);
-    if (m_cursor)
-        glfwSetCursor(m_data->win, m_cursor->cursor);
+    glfwSetCursor(m_data->win, m_cursor ? m_cursor->cursor : nullptr);
 }
 
 bool PlatformWindow::isVisible() const {

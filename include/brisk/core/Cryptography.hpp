@@ -42,6 +42,8 @@ inline constexpr std::initializer_list<NameValuePair<CryptoError>> defaultNames<
 /**
  * @brief Retrieves cryptographically secure random bytes.
  *
+ * Browser builds require Web Crypto; if unavailable, no insecure fallback is used.
+ *
  * @param data The buffer to store the random bytes.
  * @return The number of bytes received.
  */

@@ -57,8 +57,11 @@ status<GpuError> ImageRenderTargetWebGpu::setSize(Size newSize) {
     ensureOnRenderThread();
     if (newSize.width <= 0 || newSize.height <= 0 || newSize.longestSide() >= 16384)
         return unexpected(GpuError::SizeExceedsLimit);
-    m_frameSize = newSize;
-    return updateImage();
+    if (newSize != m_frameSize) {
+        m_frameSize = newSize;
+        return updateImage();
+    }
+    return {};
 }
 
 Rc<Image> ImageRenderTargetWebGpu::image(bool reset) const {

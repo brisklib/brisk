@@ -193,6 +193,7 @@ struct Serialization final {
      * @return A new `Serialization` object for the nested array context.
      */
     Serialization index(int idx) const {
+        BRISK_ASSERT(idx >= 0);
         if (data.type() == JsonType::Null)
             data = JsonArray();
         BRISK_ASSERT(data.type() == JsonType::Array);

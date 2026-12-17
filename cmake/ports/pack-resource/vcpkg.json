@@ -49,6 +49,9 @@
       "name": "libuv"
     },
     {
+      "name": "cpptrace"
+    },
+    {
       "name": "tl-function-ref"
     }
   ],

@@ -1,6 +1,8 @@
 
 #include "BumpAllocator.h"
 
+#include <stdlib.h>
+
 namespace Blaze {
 
 static constexpr int kMinimumMasterBlockSize = 1024 * 128;

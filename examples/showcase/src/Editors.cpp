@@ -139,15 +139,17 @@ Rc<Widget> ShowcaseEditors::build(Rc<Notifications> notifications, Value<bool> g
             rcnew Widget{
                 rcnew TextEditor{
                     Value{ &m_text },
-                    fontSize = 150_perc,
-                    width    = 100_perc,
-                    enabled  = globalEnabled,
+                    fontSize   = 150_perc,
+                    width      = 100_perc,
+                    enabled    = globalEnabled,
+                    fontFamily = "GoNoto",
                 },
                 &m_group,
             },
             gapColumn = 10_apx,
             rcnew Text{
-                text = Value{ &m_text }.transform([](std::string s) {
+                fontFamily = "GoNoto",
+                text       = Value{ &m_text }.transform([](std::string s) {
                     return fmt::format("Text: \"{}\"", s);
                 }),
             },

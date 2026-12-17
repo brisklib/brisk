@@ -46,7 +46,7 @@ expected<Bytes, ImageIoError> jpegEncode(Rc<Image> image, std::optional<int> qua
     if (image->pixelType() != PixelType::U8Gamma) {
         return unexpected(ImageIoError::InvalidFormat);
     }
-    if (image->pixelFormat() == PixelFormat::GreyscaleAlpha) {
+    if (image->pixelFormat() == PixelFormat::GreyscaleAlpha || image->pixelFormat() == PixelFormat::Alpha) {
         return unexpected(ImageIoError::InvalidFormat);
     }
     // All jpeg pixel formats are supported

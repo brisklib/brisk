@@ -20,7 +20,7 @@
 include_guard(GLOBAL)
 
 function (add_license name path)
-    file(READ ${path} CONTENT)
+    file(READ "${path}" CONTENT)
     file(APPEND "${CMAKE_CURRENT_BINARY_DIR}/licenses.txt"
          "#######################################################################################\n")
     file(APPEND "${CMAKE_CURRENT_BINARY_DIR}/licenses.txt" "${name}\n")

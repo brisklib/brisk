@@ -93,11 +93,12 @@ bool GuiWindow::onMouseMove(PointF point) {
 }
 
 bool GuiWindow::onWheelEvent(float x, float y) {
+    bool handled = false;
     if (y)
-        return processEvent(EventMouseYWheel{ { { {}, m_mods }, m_mousePoint, m_downPoint }, y });
+        handled = processEvent(EventMouseYWheel{ { { {}, m_mods }, m_mousePoint, m_downPoint }, y });
     if (x)
-        return processEvent(EventMouseXWheel{ { { {}, m_mods }, m_mousePoint, m_downPoint }, x });
-    return false;
+        handled = processEvent(EventMouseXWheel{ { { {}, m_mods }, m_mousePoint, m_downPoint }, x }) || handled;
+    return handled;
 }
 
 void GuiWindow::attachedToApplication() {

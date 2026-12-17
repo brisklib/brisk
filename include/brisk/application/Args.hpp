@@ -27,6 +27,12 @@
 #include <vector>
 
 namespace Brisk {
+/**
+ * @brief Command-line arguments captured during startup.
+ *
+ * When present, the first element identifies the executable; user-supplied arguments begin at index 1.
+ * The vector may be empty if no arguments were supplied or argument collection failed.
+ */
 extern std::vector<std::string> args;
 
 extern std::map<std::string, std::string, std::less<>> environment;

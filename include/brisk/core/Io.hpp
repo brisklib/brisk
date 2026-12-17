@@ -427,6 +427,9 @@ constexpr auto operator+(DefaultFolder value) noexcept {
  * This function takes a `DefaultFolder` enumeration value and
  * returns the corresponding file system path to that folder.
  *
+ * On Emscripten, paths refer to its virtual filesystem and are not persistent
+ * unless the application configures and synchronizes persistent storage.
+ *
  * @param folder The default folder to retrieve.
  * @return A `fs::path` representing the path to the specified
  *         default folder.
@@ -440,6 +443,8 @@ fs::path defaultFolder(DefaultFolder folder);
  * directories where fonts are stored. It can be used to
  * locate font files on the system.
  *
+ * Browser builds return an empty list because browser fonts are not exposed as files.
+ *
  * @return A vector of `fs::path` objects representing the font
  *         folder paths.
  */
@@ -450,6 +455,8 @@ std::vector<fs::path> fontFolders();
  *
  * This function returns the file system path of the currently
  * running executable.
+ *
+ * Browser builds return an empty path because there is no native executable file.
  *
  * @return A `fs::path` representing the path to the executable file.
  */

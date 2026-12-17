@@ -21,7 +21,7 @@ cmake_minimum_required(VERSION 3.22)
 
 project(own-window-gui)
 
-find_package(glfw3 CONFIG)
+find_package(glfw3 CONFIG REQUIRED)
 
 if (NOT _BRISK_INCLUDE_DIR)
     find_package(Brisk CONFIG REQUIRED)

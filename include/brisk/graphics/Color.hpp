@@ -17,7 +17,7 @@
  *
  * If you do not wish to be bound by the GPL-2.0+ license, you must purchase a commercial
  * license. For commercial licensing options, please visit: https://brisklib.com
- */                                                                                                          \
+ */
 #pragma once
 
 #include <fmt/format.h>
@@ -253,7 +253,7 @@ struct ColorOf {
      * @return A SIMD vector representing the RGB components.
      */
     constexpr Simd<T, 3> simd_rgb() const noexcept {
-        return std::bit_cast<Simd<T, 3>>(v);
+        return Simd<T, 3>{ v[0], v[1], v[2] };
     }
 
     /**

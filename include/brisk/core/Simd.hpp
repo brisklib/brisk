@@ -72,7 +72,7 @@ concept SimdCompatible = (std::is_floating_point_v<T> || std::is_integral_v<T>) 
  * @tparam N The number of elements in the SIMD array.
  */
 template <SimdCompatible T, size_t N>
-struct alignas(std::bit_ceil(N) * sizeof(T)) Simd {
+struct Simd {
     static_assert(N >= 1 && N <= 16);
 
     /// Default constructor that initializes the SIMD array to zeros.
@@ -88,9 +88,9 @@ struct alignas(std::bit_ceil(N) * sizeof(T)) Simd {
      * @param value The other SIMD to copy values from.
      */
     template <SimdCompatible U>
-    explicit constexpr Simd(Simd<U, N> value) noexcept {
+    explicit constexpr Simd(Simd<U, N> value) noexcept : m_data{} {
         for (size_t i = 0; i < N; i++) {
-            m_data[i] = static_cast<T>(value.m_data[i]);
+            m_data[i] = static_cast<T>(value[i]);
         }
     }
 
@@ -112,7 +112,7 @@ struct alignas(std::bit_ceil(N) * sizeof(T)) Simd {
      */
     constexpr Simd(T value) noexcept
         requires(N > 1)
-    {
+        : m_data{} {
         for (size_t i = 0; i < N; i++) {
             m_data[i] = value;
         }
@@ -150,7 +150,7 @@ struct alignas(std::bit_ceil(N) * sizeof(T)) Simd {
      * @return Simd<T, N> A Simd object populated with the array data.
      */
     static Simd<T, N> read(const T* data) noexcept {
-        Simd<T, N> result;
+        Simd<T, N> result{};
         memcpy(result.data(), data, sizeof(T) * N);
         return result;
     }
@@ -253,8 +253,9 @@ struct alignas(std::bit_ceil(N) * sizeof(T)) Simd {
         return m_data;
     }
 
-    /// Underlying storage for the SIMD elements.
-    T m_data[(N)];
+private:
+    /// Storage padded to a power of two (matching the vector width). Elements past N are kept zero.
+    T m_data[N];
 };
 
 /**
@@ -309,7 +310,7 @@ using SimdIndices = std::array<size_t, N>;
 template <typename T, size_t N>
 constexpr Simd<T, N>& operator+=(Simd<T, N>& lhs, Simd<T, N> rhs) noexcept {
     for (size_t i = 0; i < N; i++) {
-        lhs.m_data[i] += rhs.m_data[i];
+        lhs[i] += rhs[i];
     }
     return lhs;
 }
@@ -383,10 +384,20 @@ constexpr Simd<T, N> operator+(T lhs, Simd<T, N> rhs) noexcept {
 template <typename T, size_t N>
 constexpr Simd<T, N>& operator-=(Simd<T, N>& lhs, Simd<T, N> rhs) noexcept {
     for (size_t i = 0; i < N; i++) {
-        lhs.m_data[i] -= rhs.m_data[i];
+        lhs[i] -= rhs[i];
     }
     return lhs;
 }
+
+#if defined(_MSC_VER) && defined(_M_ARM64) && !defined(__clang__)
+namespace SimdInternal {
+// MSVC ARM64 can lose a lane when this subtraction is inlined.
+BRISK_NOINLINE inline Simd<float, 2> subtractFloat2(Simd<float, 2> lhs, Simd<float, 2> rhs) noexcept {
+    lhs -= rhs;
+    return lhs;
+}
+} // namespace SimdInternal
+#endif
 
 /**
  * @brief Subtracts two SIMD objects element-wise.
@@ -399,6 +410,12 @@ constexpr Simd<T, N>& operator-=(Simd<T, N>& lhs, Simd<T, N> rhs) noexcept {
  */
 template <typename T, size_t N>
 constexpr Simd<T, N> operator-(Simd<T, N> lhs, Simd<T, N> rhs) noexcept {
+#if defined(_MSC_VER) && defined(_M_ARM64) && !defined(__clang__)
+    if constexpr (std::is_same_v<T, float> && N == 2) {
+        if (!std::is_constant_evaluated())
+            return SimdInternal::subtractFloat2(lhs, rhs);
+    }
+#endif
     Simd<T, N> result(lhs);
     return result -= rhs;
 }
@@ -457,7 +474,7 @@ constexpr Simd<T, N> operator-(T lhs, Simd<T, N> rhs) noexcept {
 template <typename T, size_t N>
 constexpr Simd<T, N>& operator*=(Simd<T, N>& lhs, Simd<T, N> rhs) noexcept {
     for (size_t i = 0; i < N; i++) {
-        lhs.m_data[i] *= rhs.m_data[i];
+        lhs[i] *= rhs[i];
     }
     return lhs;
 }
@@ -531,7 +548,7 @@ constexpr Simd<T, N> operator*(T lhs, Simd<T, N> rhs) noexcept {
 template <typename T, size_t N>
 constexpr Simd<T, N>& operator/=(Simd<T, N>& lhs, Simd<T, N> rhs) noexcept {
     for (size_t i = 0; i < N; i++) {
-        lhs.m_data[i] /= rhs.m_data[i];
+        lhs[i] /= rhs[i];
     }
     return lhs;
 }
@@ -617,7 +634,7 @@ constexpr Simd<T, N> operator+(Simd<T, N> lhs) noexcept {
 template <typename T, size_t N>
 constexpr Simd<T, N> operator-(Simd<T, N> lhs) noexcept {
     for (size_t i = 0; i < N; i++) {
-        lhs.m_data[i] = -lhs.m_data[i];
+        lhs[i] = -lhs[i];
     }
     return lhs;
 }
@@ -634,7 +651,7 @@ constexpr Simd<T, N> operator-(Simd<T, N> lhs) noexcept {
 template <typename T, size_t N>
 constexpr bool operator==(Simd<T, N> lhs, Simd<T, N> rhs) noexcept {
     for (size_t i = 0; i < N; i++) {
-        if (lhs.m_data[i] != rhs.m_data[i])
+        if (lhs[i] != rhs[i])
             return false;
     }
     return true;
@@ -667,7 +684,7 @@ template <typename T, size_t N>
 constexpr SimdMask<N> eq(Simd<T, N> lhs, Simd<T, N> rhs) {
     SimdMask<N> result{};
     for (size_t i = 0; i < N; i++) {
-        result[i] = lhs.m_data[i] == rhs.m_data[i];
+        result[i] = lhs[i] == rhs[i];
     }
     return result;
 }
@@ -685,7 +702,7 @@ template <typename T, size_t N>
 constexpr SimdMask<N> ne(Simd<T, N> lhs, Simd<T, N> rhs) {
     SimdMask<N> result{};
     for (size_t i = 0; i < N; i++) {
-        result[i] = lhs.m_data[i] != rhs.m_data[i];
+        result[i] = lhs[i] != rhs[i];
     }
     return result;
 }
@@ -705,7 +722,7 @@ template <typename T, size_t N>
 constexpr SimdMask<N> lt(Simd<T, N> lhs, Simd<T, N> rhs) {
     SimdMask<N> result{};
     for (size_t i = 0; i < N; i++) {
-        result[i] = lhs.m_data[i] < rhs.m_data[i];
+        result[i] = lhs[i] < rhs[i];
     }
     return result;
 }
@@ -725,7 +742,7 @@ template <typename T, size_t N>
 constexpr SimdMask<N> gt(Simd<T, N> lhs, Simd<T, N> rhs) {
     SimdMask<N> result{};
     for (size_t i = 0; i < N; i++) {
-        result[i] = lhs.m_data[i] > rhs.m_data[i];
+        result[i] = lhs[i] > rhs[i];
     }
     return result;
 }
@@ -745,7 +762,7 @@ template <typename T, size_t N>
 constexpr SimdMask<N> le(Simd<T, N> lhs, Simd<T, N> rhs) {
     SimdMask<N> result{};
     for (size_t i = 0; i < N; i++) {
-        result[i] = lhs.m_data[i] <= rhs.m_data[i];
+        result[i] = lhs[i] <= rhs[i];
     }
     return result;
 }
@@ -765,7 +782,7 @@ template <typename T, size_t N>
 constexpr SimdMask<N> ge(Simd<T, N> lhs, Simd<T, N> rhs) {
     SimdMask<N> result{};
     for (size_t i = 0; i < N; i++) {
-        result[i] = lhs.m_data[i] >= rhs.m_data[i];
+        result[i] = lhs[i] >= rhs[i];
     }
     return result;
 }
@@ -846,7 +863,7 @@ template <typename T, size_t N>
 constexpr Simd<T, N> select(SimdMask<N> mask, Simd<T, N> trueval, Simd<T, N> falseval) {
     Simd<T, N> result{};
     for (size_t i = 0; i < N; i++) {
-        result[i] = mask[i] ? trueval.m_data[i] : falseval.m_data[i];
+        result[i] = mask[i] ? trueval[i] : falseval[i];
     }
     return result;
 }
@@ -862,7 +879,7 @@ constexpr Simd<T, N> select(SimdMask<N> mask, Simd<T, N> trueval, Simd<T, N> fal
  */
 template <size_t... indices, typename T, size_t N>
 constexpr Simd<T, sizeof...(indices)> shuffle(Simd<T, N> source) noexcept {
-    return Simd<T, sizeof...(indices)>{ { source.m_data[indices]... } };
+    return Simd<T, sizeof...(indices)>{ { source[indices]... } };
 }
 
 /**
@@ -875,15 +892,29 @@ constexpr Simd<T, sizeof...(indices)> shuffle(Simd<T, N> source) noexcept {
  */
 template <typename T, size_t... Nin>
 constexpr Simd<T, (Nin + ...)> concat(const Simd<T, Nin>&... source) noexcept {
-    Simd<T, (Nin + ...)> result;
-    size_t j = 0;
-    (([&](auto x) {
-         for (size_t i = 0; i < x.size(); ++i) {
-             result.m_data[j++] = x.m_data[i];
-         }
-     })(source),
-     ...);
-    return result;
+    if constexpr (std::is_same_v<size_constants<Nin...>, size_constants<1, 1>>) {
+        return [](const auto& a, const auto& b) {
+            return Simd<T, 2>{ a[0], b[0] };
+        }(source...);
+    } else if constexpr (std::is_same_v<size_constants<Nin...>, size_constants<2, 2>>) {
+        return [](const auto& a, const auto& b) {
+            return Simd<T, 4>{ a[0], a[1], b[0], b[1] };
+        }(source...);
+    } else if constexpr (std::is_same_v<size_constants<Nin...>, size_constants<3, 1>>) {
+        return [](const auto& a, const auto& b) {
+            return Simd<T, 4>{ a[0], a[1], a[2], b[0] };
+        }(source...);
+    } else {
+        Simd<T, (Nin + ...)> result{};
+        size_t j = 0;
+        (([&](auto x) {
+             for (size_t i = 0; i < x.size(); ++i) {
+                 result[j++] = x[i];
+             }
+         })(source),
+         ...);
+        return result;
+    }
 }
 
 /**
@@ -897,9 +928,9 @@ constexpr Simd<T, (Nin + ...)> concat(const Simd<T, Nin>&... source) noexcept {
  */
 template <typename T, size_t N>
 constexpr Simd<T, N> min(Simd<T, N> lhs, Simd<T, N> rhs) noexcept {
-    Simd<T, N> result;
+    Simd<T, N> result{};
     for (size_t i = 0; i < N; i++) {
-        result.m_data[i] = std::min(lhs.m_data[i], rhs.m_data[i]);
+        result[i] = std::min(lhs[i], rhs[i]);
     }
     return result;
 }
@@ -915,9 +946,9 @@ constexpr Simd<T, N> min(Simd<T, N> lhs, Simd<T, N> rhs) noexcept {
  */
 template <typename T, size_t N>
 constexpr Simd<T, N> max(Simd<T, N> lhs, Simd<T, N> rhs) noexcept {
-    Simd<T, N> result;
+    Simd<T, N> result{};
     for (size_t i = 0; i < N; i++) {
-        result.m_data[i] = std::max(lhs.m_data[i], rhs.m_data[i]);
+        result[i] = std::max(lhs[i], rhs[i]);
     }
     return result;
 }
@@ -946,9 +977,9 @@ constexpr T length(Simd<T, 3> v) noexcept {
  */
 template <typename T, size_t N>
 constexpr Simd<T, N> clamp(Simd<T, N> x, Simd<T, N> low, Simd<T, N> high) noexcept {
-    Simd<T, N> result;
+    Simd<T, N> result{};
     for (size_t i = 0; i < N; i++) {
-        result.m_data[i] = std::clamp(x.m_data[i], low.m_data[i], high.m_data[i]);
+        result[i] = std::clamp(x[i], low[i], high[i]);
     }
     return result;
 }
@@ -968,7 +999,7 @@ constexpr Simd<T, N> blend(Simd<T, N> val0, Simd<T, N> val1) noexcept
     requires(sizeof...(mask) == N)
 {
     return [&]<size_t... indices>(std::index_sequence<indices...>) {
-        return Simd<T, N>{ (mask ? val1.m_data[indices] : val0.m_data[indices])... };
+        return Simd<T, N>{ (mask ? val1[indices] : val0[indices])... };
     }(std::make_index_sequence<N>{});
 }
 
@@ -1052,7 +1083,7 @@ template <typename T, size_t N>
 constexpr T horizontalMin(Simd<T, N> lhs) noexcept {
     T result = lhs[0];
     for (size_t i = 1; i < N; i++) {
-        result = std::min(result, lhs.m_data[i]);
+        result = std::min(result, lhs[i]);
     }
     return result;
 }
@@ -1069,7 +1100,7 @@ template <typename T, size_t N>
 constexpr T horizontalMax(Simd<T, N> lhs) noexcept {
     T result = lhs[0];
     for (size_t i = 1; i < N; i++) {
-        result = std::max(result, lhs.m_data[i]);
+        result = std::max(result, lhs[i]);
     }
     return result;
 }
@@ -1086,7 +1117,7 @@ template <typename T, size_t N>
 constexpr T horizontalAbsMax(Simd<T, N> lhs) noexcept {
     T result = Internal::constexprAbs(lhs[0]);
     for (size_t i = 1; i < N; i++) {
-        result = std::max(result, Internal::constexprAbs(lhs.m_data[i]));
+        result = std::max(result, Internal::constexprAbs(lhs[i]));
     }
     return result;
 }
@@ -1103,7 +1134,7 @@ template <typename T, size_t N>
 constexpr T horizontalSum(Simd<T, N> lhs) noexcept {
     T result = lhs[0];
     for (size_t i = 1; i < N; i++) {
-        result += lhs.m_data[i];
+        result += lhs[i];
     }
     return result;
 }
@@ -1120,7 +1151,7 @@ template <typename T, size_t N>
 constexpr T horizontalRMS(Simd<T, N> lhs) noexcept {
     T result = sqr(lhs[0]);
     for (size_t i = 1; i < N; i++) {
-        result += sqr(lhs.m_data[i]);
+        result += sqr(lhs[i]);
     }
     return std::sqrt(result);
 }
@@ -1138,7 +1169,7 @@ template <typename T, size_t N>
 constexpr T dot(Simd<T, N> lhs, Simd<T, N> rhs) noexcept {
     T result = lhs[0] * rhs[0];
     for (size_t i = 1; i < N; i++) {
-        result += lhs.m_data[i] * rhs.m_data[i];
+        result += lhs[i] * rhs[i];
     }
     return result;
 }
@@ -1176,7 +1207,7 @@ template <typename T1, typename T2, size_t N,
 constexpr Simd<U, N> pow(const Simd<T1, N>& lhs, const Simd<T2, N>& rhs) {
     Simd<U, N> result{};
     for (size_t i = 0; i < N; i++) {
-        result[i] = std::pow(lhs.m_data[i], rhs.m_data[i]);
+        result[i] = std::pow(lhs[i], rhs[i]);
     }
     return result;
 }
@@ -1193,7 +1224,7 @@ template <typename T, size_t N>
 constexpr Simd<T, N> abs(Simd<T, N> val) {
     Simd<T, N> result{};
     for (size_t i = 0; i < N; i++) {
-        result[i] = Internal::constexprAbs(val.m_data[i]);
+        result[i] = Internal::constexprAbs(val[i]);
     }
     return result;
 }
@@ -1210,7 +1241,7 @@ template <typename T, size_t N>
 constexpr Simd<T, N> sqrt(Simd<T, N> val) {
     Simd<T, N> result{};
     for (size_t i = 0; i < N; i++) {
-        result[i] = std::sqrt(val.m_data[i]);
+        result[i] = std::sqrt(val[i]);
     }
     return result;
 }
@@ -1219,7 +1250,7 @@ template <typename T, size_t N>
 constexpr Simd<T, N> cbrt(Simd<T, N> val) {
     Simd<T, N> result{};
     for (size_t i = 0; i < N; i++) {
-        result[i] = std::cbrt(val.m_data[i]);
+        result[i] = std::cbrt(val[i]);
     }
     return result;
 }
@@ -1240,8 +1271,8 @@ constexpr Simd<T, N> sincos(Simd<T, N> val)
 {
     Simd<T, N> result{};
     for (size_t i = 0; i < N; i += 2) {
-        result[i]     = std::sin(val.m_data[i]);
-        result[i + 1] = std::cos(val.m_data[i + 1]);
+        result[i]     = std::sin(val[i]);
+        result[i + 1] = std::cos(val[i + 1]);
     }
     return result;
 }
@@ -1262,8 +1293,8 @@ constexpr Simd<T, N> cossin(Simd<T, N> val)
 {
     Simd<T, N> result{};
     for (size_t i = 0; i < N; i += 2) {
-        result[i]     = std::cos(val.m_data[i]);
-        result[i + 1] = std::sin(val.m_data[i + 1]);
+        result[i]     = std::cos(val[i]);
+        result[i + 1] = std::sin(val[i + 1]);
     }
     return result;
 }
@@ -1281,10 +1312,25 @@ template <typename T, size_t N>
 constexpr Simd<T, N> copysign(Simd<T, N> lhs, Simd<T, N> rhs) {
     Simd<T, N> result{};
     for (size_t i = 0; i < N; i++) {
-        result[i] = Internal::constexprCopysign(lhs.m_data[i], rhs.m_data[i]);
+        result[i] = Internal::constexprCopysign(lhs[i], rhs[i]);
     }
     return result;
 }
+
+#if defined(_MSC_VER) && defined(_M_ARM64) && !defined(__clang__)
+namespace SimdInternal {
+// MSVC ARM64 vectorizes float round to ties-to-even instead of ties-away-from-zero.
+template <size_t N>
+BRISK_NOINLINE Simd<float, N> roundFloat(Simd<float, N> val) {
+    Simd<float, N> result{};
+#pragma loop(no_vector)
+    for (size_t i = 0; i < N; i++) {
+        result[i] = std::round(val[i]);
+    }
+    return result;
+}
+} // namespace SimdInternal
+#endif
 
 /**
  * @brief Rounds each element in the SIMD object to the nearest integer.
@@ -1296,9 +1342,15 @@ constexpr Simd<T, N> copysign(Simd<T, N> lhs, Simd<T, N> rhs) {
  */
 template <typename T, size_t N>
 constexpr Simd<T, N> round(Simd<T, N> val) {
+#if defined(_MSC_VER) && defined(_M_ARM64) && !defined(__clang__)
+    if constexpr (std::is_same_v<T, float> && N > 1) {
+        if (!std::is_constant_evaluated())
+            return SimdInternal::roundFloat(val);
+    }
+#endif
     Simd<T, N> result{};
     for (size_t i = 0; i < N; i++) {
-        result[i] = std::round(val.m_data[i]);
+        result[i] = std::round(val[i]);
     }
     return result;
 }
@@ -1315,7 +1367,7 @@ template <typename T, size_t N>
 constexpr Simd<T, N> floor(Simd<T, N> val) {
     Simd<T, N> result{};
     for (size_t i = 0; i < N; i++) {
-        result[i] = std::floor(val.m_data[i]);
+        result[i] = std::floor(val[i]);
     }
     return result;
 }
@@ -1332,7 +1384,7 @@ template <typename T, size_t N>
 constexpr Simd<T, N> ceil(Simd<T, N> val) {
     Simd<T, N> result{};
     for (size_t i = 0; i < N; i++) {
-        result[i] = std::ceil(val.m_data[i]);
+        result[i] = std::ceil(val[i]);
     }
     return result;
 }
@@ -1349,7 +1401,7 @@ template <typename T, size_t N>
 constexpr Simd<T, N> trunc(Simd<T, N> val) {
     Simd<T, N> result{};
     for (size_t i = 0; i < N; i++) {
-        result[i] = std::trunc(val.m_data[i]);
+        result[i] = std::trunc(val[i]);
     }
     return result;
 }
@@ -1408,7 +1460,7 @@ constexpr Simd<Tout, N> rescale(Simd<Tin, N> value)
         // Round to nearest (half away from zero) instead of trunc(x + 0.5),
         // which rounded half toward +infinity and was wrong for negative values.
         for (size_t i = 0; i < N; i++) {
-            x.m_data[i] = Internal::constexprRound(x.m_data[i]);
+            x[i] = Internal::constexprRound(x[i]);
         }
         x = clamp(x, Simd<Tcommon, N>(std::numeric_limits<Tout>::min()),
                   Simd<Tcommon, N>(std::numeric_limits<Tout>::max()));

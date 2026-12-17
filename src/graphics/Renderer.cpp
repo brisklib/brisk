@@ -109,10 +109,12 @@ void freeRenderDevice() {
 
 RenderPipeline::RenderPipeline(Rc<RenderEncoder> encoder, Rc<RenderTarget> target,
                                std::optional<ColorF> clear, Rectangle clipRect)
-    : m_encoder(std::move(encoder)), m_resources(m_encoder->device()->resources()) {
+    : m_encoder(std::move(encoder)), m_target(std::move(target)),
+      m_resources(m_encoder->device()->resources()) {
     ensureOnRenderThread();
     m_limits         = m_encoder->device()->limits();
-    auto beginResult = m_encoder->begin(std::move(target), clear);
+    auto beginResult = m_encoder->begin(m_target, clear);
+    m_begun          = static_cast<bool>(beginResult);
     if (!beginResult) {
         BRISK_LOG_ERROR("Unable to begin render pipeline: {}", beginResult.error());
     }
@@ -127,8 +129,9 @@ bool RenderPipeline::flush() {
     if (m_resources.currentCommand <= m_resources.firstCommand) {
         return false;
     }
-    m_numBatches++;
-    if (!m_globalScissor.empty()) {
+    const bool submitted = active() && !m_globalScissor.empty();
+    if (submitted) {
+        ++m_numBatches;
         m_encoder->batch(m_commands, m_data);
     }
 
@@ -136,11 +139,13 @@ bool RenderPipeline::flush() {
     m_commands.clear();
     m_data.clear();
     m_resources.firstCommand = m_resources.currentCommand;
-    return true;
+    return submitted;
 }
 
 void RenderPipeline::command(RenderStateEx&& cmd, std::span<const uint32_t> data) {
     ensureOnRenderThread();
+    if (!active())
+        return;
     cmd.scissor = cmd.scissor.intersection(m_globalScissor);
     if (cmd.scissor.empty())
         return;
@@ -227,7 +232,8 @@ RenderPipeline::~RenderPipeline() {
     ensureOnRenderThread();
     if (std::uncaught_exceptions() == 0) {
         flush();
-        m_encoder->end();
+        if (active())
+            m_encoder->end();
     }
     m_textures.clear();
     m_commands.clear();

@@ -6,7 +6,8 @@
             "host": true
         },
         {
-            "name": "pack-resource"
+            "name": "pack-resource",
+            "platform": "!emscripten"
         },
         {
             "name": "icowriter",
@@ -27,7 +28,8 @@
             "name": "concurrentqueue"
         },
         {
-            "name": "curl"
+            "name": "curl",
+            "platform": "!emscripten"
         },
         {
             "name": "fmt"
@@ -80,7 +82,8 @@
             "name": "zlib"
         },
         {
-            "name": "libuv"
+            "name": "libuv",
+            "platform": "!emscripten"
         },
         {
             "name": "libwebp"
@@ -99,7 +102,8 @@
             "name": "pegtl"
         },
         {
-            "name": "cpptrace"
+            "name": "cpptrace",
+            "platform": "!emscripten"
         },
         {
             "name": "tl-function-ref"
@@ -115,6 +119,7 @@
             "dependencies": [
                 {
                     "name": "dawn",
+                    "platform": "!emscripten",
                     "default-features": false,
                     "features": [
                         "tint-tools",

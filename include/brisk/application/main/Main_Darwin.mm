@@ -24,6 +24,7 @@
 #include <string>
 #include <vector>
 
+#include <brisk/application/Args.hpp>
 #include <brisk/core/App.hpp>
 #include <brisk/core/Encoding.hpp>
 #include <brisk/core/Log.hpp>
@@ -36,7 +37,7 @@
 namespace Brisk {
 
 std::vector<std::string> args;
-std::map<std::string, std::string> environment;
+std::map<std::string, std::string, std::less<>> environment;
 std::vector<std::string> environmentPath;
 } // namespace Brisk
 
@@ -50,12 +51,14 @@ static void parseCommandLine(int argc, char** argv) {
 }
 
 static void collectEnvironment() {
+    environment.clear();
+    environmentPath.clear();
     NSDictionary* env = [[NSProcessInfo processInfo] environment];
     for (id nsName in env) {
         id nsValue        = [env objectForKey:nsName];
         std::string name  = fromNSString([NSString stringWithFormat:@"%@", nsName]);
         std::string value = fromNSString([NSString stringWithFormat:@"%@", nsValue]);
-        if (lowerCase(name) == "path") {
+        if (name == "PATH") {
             environmentPath = toStrings(split(value, ":"));
         }
         environment.insert_or_assign(std::move(name), std::move(value));

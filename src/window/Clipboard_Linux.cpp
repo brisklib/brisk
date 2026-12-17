@@ -18,6 +18,7 @@
  * If you do not wish to be bound by the GPL-2.0+ license, you must purchase a commercial
  * license. For commercial licensing options, please visit: https://brisklib.com
  */
+#include <algorithm>
 #include <GLFW/glfw3.h>
 
 #include <brisk/core/Encoding.hpp>
@@ -42,6 +43,8 @@ bool Clipboard::setContent(const Content& content) {
 
 auto Clipboard::getContent(std::initializer_list<Format> formats) -> Content {
     Content content;
+    if (std::find(formats.begin(), formats.end(), textFormat) == formats.end())
+        return content;
 
     content.text = mainScheduler->dispatchAndWait([]() -> std::optional<std::string> {
         if (const char* str = glfwGetClipboardString(nullptr)) {
@@ -54,14 +57,16 @@ auto Clipboard::getContent(std::initializer_list<Format> formats) -> Content {
 
 bool Clipboard::hasFormat(Format format) {
     if (format == textFormat) {
-        return glfwGetClipboardString(nullptr) != nullptr;
+        return mainScheduler->dispatchAndWait([]() {
+            return glfwGetClipboardString(nullptr) != nullptr;
+        });
     }
     return false;
 }
 
 auto Clipboard::registerFormat(std::string_view formatId) -> Format {
     BRISK_LOG_WARN("Not implemented");
-    return {};
+    return -1;
 }
 
 } // namespace Brisk

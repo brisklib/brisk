@@ -48,18 +48,18 @@ void Shell::openURLInBrowser(std::string_view url) {
 }
 
 void Shell::openFolder(const fs::path& path) {
-    openURLInBrowser(path.string());
+    ShellExecuteW(NULL, L"open", path.c_str(), NULL, NULL, SW_SHOWNORMAL);
 }
 
 void Shell::openFileInDefaultApp(const fs::path& path) {
-    openURLInBrowser(path.string());
+    ShellExecuteW(NULL, L"open", path.c_str(), NULL, NULL, SW_SHOWNORMAL);
 }
 
 template <typename T>
 struct CoTaskMemPtr {
     constexpr CoTaskMemPtr() noexcept : ptr(nullptr) {}
 
-    CoTaskMemPtr(CoTaskMemPtr&&) noexcept      = default;
+    CoTaskMemPtr(CoTaskMemPtr&& other) noexcept : ptr(std::exchange(other.ptr, nullptr)) {}
     CoTaskMemPtr(const CoTaskMemPtr&) noexcept = delete;
 
     CoTaskMemPtr& operator=(CoTaskMemPtr&& other) noexcept {
@@ -151,8 +151,12 @@ static std::vector<fs::path> pathDialog(NativeWindow* window,
         }
         dialog->SetFileTypes(filt.size(), filt.data());
         if (!filters.front().filters.empty()) {
-            std::wstring ext = utf8ToWcs(filters.front().filters.front()).substr(2);
-            dialog->SetDefaultExtension(ext.c_str());
+            const std::string& pattern = filters.front().filters.front();
+            if (pattern.starts_with("*.") && pattern.size() > 2 &&
+                pattern.find_first_of("*?", 2) == std::string::npos) {
+                std::wstring ext = utf8ToWcs(pattern.substr(2));
+                dialog->SetDefaultExtension(ext.c_str());
+            }
         }
     }
 

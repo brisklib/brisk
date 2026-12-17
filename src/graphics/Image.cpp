@@ -52,6 +52,12 @@ constexpr size_constants<2, 1, 0, 3> pixFmtOrder4<PixelFormat::BGRA>{};
 template <>
 constexpr size_constants<3, 2, 1, 0> pixFmtOrder4<PixelFormat::ABGR>{};
 
+// The other four-component format permutations are self-inverse; ARGB requires the inverse below.
+template <PixelFormat fmt>
+constexpr auto pixFmtDestOrder4 = pixFmtOrder4<fmt>;
+template <>
+constexpr size_constants<3, 0, 1, 2> pixFmtDestOrder4<PixelFormat::ARGB>{};
+
 template <>
 constexpr size_constants<0, 1, 2> pixFmtOrder3<PixelFormat::RGB>{};
 template <>
@@ -70,7 +76,7 @@ void cvtPixels(T* dst, const T* src, uint32_t size) {
         BRISK_CLANG_PRAGMA(clang loop unroll(disable))
         for (; x + N - 1 < size; x += N) {
             Simd<T, 4 * N> t = Simd<T, 4 * N>::read(src);
-            t                = permute(permute(t, pixFmtOrder4<srcFmt>), pixFmtOrder4<dstFmt>);
+            t                = permute(permute(t, pixFmtOrder4<srcFmt>), pixFmtDestOrder4<dstFmt>);
             t.write(dst);
             src += 4 * N;
             dst += 4 * N;
@@ -78,7 +84,7 @@ void cvtPixels(T* dst, const T* src, uint32_t size) {
         BRISK_CLANG_PRAGMA(clang loop unroll(disable))
         for (; x < size; ++x) {
             Simd<T, 4> t = Simd<T, 4>::read(src);
-            t            = permute(permute(t, pixFmtOrder4<srcFmt>), pixFmtOrder4<dstFmt>);
+            t            = permute(permute(t, pixFmtOrder4<srcFmt>), pixFmtDestOrder4<dstFmt>);
             t.write(dst);
             src += 4;
             dst += 4;

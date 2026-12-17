@@ -87,6 +87,21 @@ endif ()
 
 include(${CMAKE_CURRENT_LIST_DIR}/get_triplet.cmake)
 
+if (VCPKG_TARGET_TRIPLET STREQUAL "wasm32-emscripten")
+    if (NOT VCPKG_HOST_TRIPLET)
+        message(FATAL_ERROR "Set VCPKG_HOST_TRIPLET to a native triplet for the host resource packer")
+    endif ()
+    if (NOT VCPKG_CHAINLOAD_TOOLCHAIN_FILE)
+        if (NOT CMAKE_TOOLCHAIN_FILE MATCHES "vcpkg.cmake$")
+            message(FATAL_ERROR "Emscripten requires the vcpkg toolchain as CMAKE_TOOLCHAIN_FILE")
+        endif ()
+        get_filename_component(_BRISK_VCPKG_ROOT "${CMAKE_TOOLCHAIN_FILE}/../../.." ABSOLUTE)
+        set(VCPKG_CHAINLOAD_TOOLCHAIN_FILE "${_BRISK_VCPKG_ROOT}/scripts/toolchains/emscripten.cmake"
+            CACHE FILEPATH "Emscripten toolchain loaded by vcpkg")
+    endif ()
+    set(VCPKG_USE_HOST_TOOLS ON CACHE BOOL "Enable host tools for find_program" FORCE)
+endif ()
+
 set(VCPKG_TARGET_TRIPLET
     ${VCPKG_TARGET_TRIPLET}
     CACHE STRING "" FORCE)

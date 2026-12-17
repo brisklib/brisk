@@ -50,7 +50,7 @@ if (NOT _VCPKG_WINDOWS_TOOLCHAIN_OVERRIDE)
             set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} --target=arm64-pc-windows-msvc")
         endif ()
 
-        file(TO_CMAKE_PATH $ENV{LLVM_DIR} LLVM_DIR_FIXED)
+        file(TO_CMAKE_PATH "$ENV{LLVM_DIR}" LLVM_DIR_FIXED)
         set(CMAKE_C_COMPILER
             "${LLVM_DIR_FIXED}/bin/clang-cl.exe"
             CACHE PATH "" FORCE)

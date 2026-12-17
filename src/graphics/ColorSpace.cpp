@@ -29,13 +29,19 @@ static Simd<double, 3> convertColorSpace(ColorSpace dest, const Simd<double, 3>&
 
 inline double wrapHue(double value) noexcept {
     value -= 360.0 * static_cast<long long>(value / 360.0);
-    return value < 0.0 ? value + 360.0 : value;
+    if (value < 0.0)
+        value += 360.0;
+    // Adding 360.0 to a tiny negative value can round up to exactly 360.0
+    return value >= 360.0 ? 0.0 : value;
 }
 
 inline Simd<double, 3> wrapHue(Simd<double, 3> value) noexcept {
     value[2] = wrapHue(value[2]);
     return value;
 }
+
+// Linear slope of the CIELAB companding function (841/108)
+constexpr double labSlope = 24389.0 / 27.0 / 116.0;
 
 Trichromatic Trichromatic::convert(ColorSpace destSpace) const noexcept {
     if (colorSpace == destSpace)
@@ -85,17 +91,16 @@ Trichromatic Trichromatic::nearestValid() const noexcept {
 
     double lowest  = 0;
     double highest = lch[1];
-    Trichromatic result;
     for (int i = 0; i < 12; ++i) {
         double middle = (lowest + highest) * 0.5;
-        result        = Trichromatic{ lch[0], middle, lch[2], refSpace }.convert(colorSpace);
-        if (result.inGamut()) {
+        if (Trichromatic{ lch[0], middle, lch[2], refSpace }.convert(colorSpace).inGamut()) {
             lowest = middle;
         } else {
             highest = middle;
         }
     }
-    return result.clamped();
+    // Use the largest in-gamut chroma found, not the last (possibly out-of-gamut) probe
+    return Trichromatic{ lch[0], lowest, lch[2], refSpace }.convert(colorSpace).clamped();
 }
 
 Trichromatic Trichromatic::clamped() const noexcept {
@@ -108,14 +113,14 @@ Trichromatic Trichromatic::clamped() const noexcept {
         return Trichromatic{ clamp(value, Simd<double, 3>(0), Simd<double, 3>(1)), colorSpace };
     case ColorSpace::CIELAB:
     case ColorSpace::OKLAB:
-        return Trichromatic{ clamp(value, Simd<double, 3>(0, DBL_MIN, DBL_MIN),
+        return Trichromatic{ clamp(value, Simd<double, 3>(0, -DBL_MAX, -DBL_MAX),
                                    Simd<double, 3>(100, DBL_MAX, DBL_MAX)),
                              colorSpace };
     case ColorSpace::CIELCH:
     case ColorSpace::OKLCH:
-        return Trichromatic{ wrapHue(clamp(value, Simd<double, 3>(0, DBL_MIN, DBL_MIN),
-                                           Simd<double, 3>(100, DBL_MAX, DBL_MAX))),
-                             colorSpace };
+        return Trichromatic{
+            clamp(wrapHue(value), Simd<double, 3>(0, 0, 0), Simd<double, 3>(100, DBL_MAX, 360.0)), colorSpace
+        };
     case ColorSpace::CIEXYZ:
         return Trichromatic{ max(value, Simd<double, 3>(0, 0, 0)), colorSpace };
     default:
@@ -221,7 +226,7 @@ static Simd<double, 3> convertColorSpace(const ColorSpace dest, const Simd<doubl
                 const Simd<double, 3> w    = { value[1] / (500.0) + y, y, y - value[2] / (200.0) };
                 const Simd<double, 3> cube = w * w * w;
                 value                      = select(gt(cube, Simd<double, 3>((216.0 / 24389.0))), cube,
-                                                    (w - (16.0 / 116.0)) / ((24389.0 / 27.0 / 116.0)));
+                                                    (w - (16.0 / 116.0)) / labSlope);
                 value                      = value * illuminants[+Illuminant::D65];
                 source                     = ColorSpace::CIEXYZ;
             }
@@ -259,8 +264,8 @@ static Simd<double, 3> convertColorSpace(const ColorSpace dest, const Simd<doubl
             case ColorSpace::CIELAB:
             case ColorSpace::CIELCH: {
                 value                   = value / illuminants[+Illuminant::D65];
-                const Simd<double, 3> w = select(gt(value, Simd<double, 3>((0.008856))), cbrt(value),
-                                                 ((7.787) * value) + (16.0) / (116.0));
+                const Simd<double, 3> w = select(gt(value, Simd<double, 3>((216.0 / 24389.0))), cbrt(value),
+                                                 (labSlope * value) + (16.0) / (116.0));
 
                 value                   = Simd<double, 3>{ ((116.0) * w[1]) - (16.0), (500.0) * (w[0] - w[1]),
                                                            (200.0) * (w[1] - w[2]) };
@@ -277,7 +282,9 @@ static Simd<double, 3> convertColorSpace(const ColorSpace dest, const Simd<doubl
                 source = ColorSpace::LMS;
                 break;
             default:
-                break;
+                // All destination spaces are handled above; leaving `source` unchanged here would loop
+                // forever
+                BRISK_UNREACHABLE();
             }
             break;
         case ColorSpace::LMS:

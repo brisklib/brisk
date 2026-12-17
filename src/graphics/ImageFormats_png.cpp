@@ -51,7 +51,7 @@ static png_uint_32 toPNGFormat(PixelFormat fmt) {
 }
 
 expected<Bytes, ImageIoError> pngEncode(Rc<Image> image) {
-    if (image->pixelType() != PixelType::U8Gamma) {
+    if (image->pixelType() != PixelType::U8Gamma || image->pixelFormat() == PixelFormat::Alpha) {
         return unexpected(ImageIoError::InvalidFormat);
     }
     // All png pixel formats are supported except PNG_FORMAT_AG
@@ -88,19 +88,23 @@ expected<Rc<Image>, ImageIoError> pngDecode(BytesView bytes, ImageFormat format,
     if (!png_image_begin_read_from_memory(&pngimage, bytes.data(), bytes.size())) {
         return unexpected(ImageIoError::CodecError);
     }
-    if (pixelFormat != PixelFormat::Unknown) {
-        pngimage.format = toPNGFormat(pixelFormat);
-    } else {
+    SCOPE_EXIT {
+        png_image_free(&pngimage);
+    };
+    if (pixelFormat == PixelFormat::Alpha)
+        return unexpected(ImageIoError::InvalidDestFormat);
+    if (pixelFormat == PixelFormat::Unknown) {
+        pngimage.format &= ~(PNG_FORMAT_FLAG_COLORMAP | PNG_FORMAT_FLAG_LINEAR);
         pixelFormat = fromPNGFormat(pngimage.format);
-        if (pixelFormat == PixelFormat::Unknown) {
+        if (pixelFormat == PixelFormat::Unknown)
             return unexpected(ImageIoError::InvalidFormat);
-        }
+    } else {
+        pngimage.format = toPNGFormat(pixelFormat);
     }
     Rc<Image> image =
         rcnew Image(Size(pngimage.width, pngimage.height), imageFormat(PixelType::U8Gamma, pixelFormat));
     auto w = image->mapWrite();
     if (!png_image_finish_read(&pngimage, nullptr, w.data(), w.byteStride(), nullptr)) {
-        png_image_free(&pngimage);
         return unexpected(ImageIoError::CodecError);
     }
     if (premultiplyAlpha)

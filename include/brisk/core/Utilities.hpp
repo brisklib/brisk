@@ -1143,10 +1143,11 @@ private:
 
     static T* acquire() noexcept(std::is_nothrow_default_constructible_v<T>) {
         std::lock_guard lock(m_mutex);
-        if (m_refCount++ == 0) {
+        if (m_refCount == 0) {
             BRISK_ASSERT(!m_instance);
             m_instance = new T();
         }
+        ++m_refCount;
         return m_instance;
     }
 

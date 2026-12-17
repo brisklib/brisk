@@ -971,11 +971,11 @@ Rc<Image> Canvas::finishLayer() {
     // Switch back to the parent context.
     layer.layerPipeline       = nullptr; // This flushes commands and ends encoding.
     auto beginResult          = encoder->begin(layer.parentTarget, std::nullopt);
-    if (!beginResult)
-        return nullptr;
-    // Restore the previous state of the Canvas.
+    // Restore the previous state even if the parent target could not be reopened.
     restore();
     m_context = layer.parentPipeline;
+    if (!beginResult)
+        return nullptr;
     // Return the rendered image from the layer.
     return layer.layerTarget->image();
 }

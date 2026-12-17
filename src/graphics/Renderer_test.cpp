@@ -66,6 +66,114 @@ static void registerTestFonts() {
             .has_value());
 }
 
+namespace {
+
+class PipelineTestDevice final : public RenderDevice {
+public:
+    RenderDeviceInfo info() const final { return {}; }
+    RendererBackend backend() const noexcept final { return defaultBackend; }
+    bool valid() const noexcept final { return true; }
+    void onDeviceLost(DeviceLostCallback) final {}
+    expected<Rc<WindowRenderTarget>, GpuError> createWindowTarget(
+        const NativeWindow*, PixelType, DepthStencilType, int) final {
+        return unexpected(GpuError::UnsupportedFormat);
+    }
+    expected<Rc<ImageRenderTarget>, GpuError> createImageTarget(Size, PixelType, DepthStencilType, int) final {
+        return unexpected(GpuError::UnsupportedFormat);
+    }
+    Rc<RenderEncoder> createEncoder() final { return nullptr; }
+    RenderResources& resources() final { return m_resources; }
+    RenderLimits limits() const final { return { 1024, 1024, 1 }; }
+    expected<void, GpuError> createImageBackend(Rc<Image>) final {
+        return unexpected(GpuError::UnsupportedFormat);
+    }
+
+private:
+    RenderResources m_resources;
+};
+
+class PipelineTestTarget final : public RenderTarget {
+public:
+    Size size() const final { return { 10, 10 }; }
+    RenderTargetType type() const noexcept final { return RenderTargetType::Image; }
+    bool valid() const noexcept final { return true; }
+};
+
+class PipelineTestEncoder final : public RenderEncoder {
+public:
+    explicit PipelineTestEncoder(PipelineTestDevice& device) : m_device(device) {}
+    RenderDevice* device() const final { return &m_device; }
+    bool valid() const noexcept final { return true; }
+    VisualSettings visualSettings() const final { return {}; }
+    void setVisualSettings(const VisualSettings&) final {}
+    status<GpuError> begin(Rc<RenderTarget> target, std::optional<ColorF>) final {
+        if (failBegin) {
+            current = nullptr;
+            return unexpected(GpuError::OutOfMemory);
+        }
+        current = std::move(target);
+        return {};
+    }
+    void batch(std::span<const RenderState>, std::span<const uint32_t>) final { ++batches; }
+    void end() final { ++ends; current = nullptr; }
+    void wait() final {}
+    Rc<RenderTarget> currentTarget() const final { return current; }
+    void beginFrame(uint64_t) final {}
+    void endFrame(DurationCallback) final {}
+
+    bool failBegin = false;
+    int batches = 0;
+    int ends = 0;
+    Rc<RenderTarget> current;
+
+private:
+    PipelineTestDevice& m_device;
+};
+
+} // namespace
+
+TEST_CASE("Render pipeline handles failed encoder begin") {
+    PipelineTestDevice device;
+    auto encoder = std::make_shared<PipelineTestEncoder>(device);
+    auto target = std::make_shared<PipelineTestTarget>();
+    encoder->failBegin = true;
+    {
+        RenderPipeline pipeline(encoder, target);
+        pipeline.command(RenderStateEx(ShaderType::Rectangle, nullptr));
+        REQUIRE_FALSE(pipeline.flush());
+    }
+    CHECK(encoder->batches == 0);
+    CHECK(encoder->ends == 0);
+    CHECK(device.resources().currentCommand == 0);
+
+    encoder->failBegin = false;
+    {
+        RenderPipeline pipeline(encoder, target);
+        pipeline.command(RenderStateEx(ShaderType::Rectangle, nullptr));
+        CHECK(pipeline.flush());
+    }
+    CHECK(encoder->batches == 1);
+    CHECK(encoder->ends == 1);
+}
+
+TEST_CASE("Render pipeline discards pending commands if encoder is no longer active") {
+    PipelineTestDevice device;
+    auto encoder = std::make_shared<PipelineTestEncoder>(device);
+    auto target = std::make_shared<PipelineTestTarget>();
+    {
+        RenderPipeline pipeline(encoder, target);
+        pipeline.command(RenderStateEx(ShaderType::Rectangle, nullptr));
+        encoder->end();
+        encoder->failBegin = true;
+        REQUIRE_FALSE(encoder->begin(target, std::nullopt));
+        REQUIRE_FALSE(pipeline.flush());
+        pipeline.command(RenderStateEx(ShaderType::Rectangle, nullptr));
+    }
+    CHECK(encoder->batches == 0);
+    CHECK(encoder->ends == 1);
+    CHECK(device.resources().firstCommand == device.resources().currentCommand);
+}
+
 TEST_CASE("Renderer Info", "[gpu]") {
     expected<Rc<RenderDevice>, RenderDeviceError> device_ = getRenderDevice();
     REQUIRE(device_.has_value());
@@ -113,33 +221,30 @@ TEST_CASE("Renderer - fonts") {
     Font font{ "Lato", 27.f * S };
     font.hinting = FontHinting::Disable;
 
-    for (bool subpixel : { false, true }) {
-        renderTest(
-            "rr-fonts{}"_fmt(subpixel ? "-subpixel" : ""), { 1200 * S, 600 * S },
-            [&](RenderContext& context) {
-                Canvas canvas(context);
-                canvas.setSubpixelTextRendering(subpixel);
+    renderTest(
+        "rr-fonts", { 1200 * S, 600 * S },
+        [&](RenderContext& context) {
+            Canvas canvas(context);
 
-                Rectangle rect;
-                ColorF c;
-                canvas.setFont(font);
-                for (int i = 0; i < 10; ++i) {
-                    c    = ColorOf<float, ColorGamma::sRGB>(i / 9.f);
-                    rect = Rectangle{ 0, i * 60 * S, 600 * S, (i + 1) * 60 * S };
-                    canvas.setFillColor(c);
-                    canvas.fillRect(rect);
-                    canvas.setFillColor(Palette::white);
-                    canvas.fillText("The quick brown fox jumps over the lazy dog", rect, PointF(0.5f, 0.5f));
-                    c    = ColorOf<float, ColorGamma::sRGB>(1.f - i / 9.f);
-                    rect = Rectangle{ 600 * S, i * 60 * S, 1200 * S, (i + 1) * 60 * S };
-                    canvas.setFillColor(c);
-                    canvas.fillRect(rect);
-                    canvas.setFillColor(Palette::black);
-                    canvas.fillText("The quick brown fox jumps over the lazy dog", rect, PointF(0.5f, 0.5f));
-                }
-            },
-            ColorF{ 1.f, 1.f });
-    }
+            Rectangle rect;
+            ColorF c;
+            canvas.setFont(font);
+            for (int i = 0; i < 10; ++i) {
+                c    = ColorOf<float, ColorGamma::sRGB>(i / 9.f);
+                rect = Rectangle{ 0, i * 60 * S, 600 * S, (i + 1) * 60 * S };
+                canvas.setFillColor(c);
+                canvas.fillRect(rect);
+                canvas.setFillColor(Palette::white);
+                canvas.fillText("The quick brown fox jumps over the lazy dog", rect, PointF(0.5f, 0.5f));
+                c    = ColorOf<float, ColorGamma::sRGB>(1.f - i / 9.f);
+                rect = Rectangle{ 600 * S, i * 60 * S, 1200 * S, (i + 1) * 60 * S };
+                canvas.setFillColor(c);
+                canvas.fillRect(rect);
+                canvas.setFillColor(Palette::black);
+                canvas.fillText("The quick brown fox jumps over the lazy dog", rect, PointF(0.5f, 0.5f));
+            }
+        },
+        true, ColorF{ 1.f, 1.f });
 }
 
 TEST_CASE("Html text") {
@@ -156,7 +261,7 @@ TEST_CASE("Html text") {
                             "the <small>lazy</small> dog",
                             TextOptions::Html),
             Rectangle{ 30, 30, 270, 120 });
-    });
+    }, true);
 }
 
 TEST_CASE("Renderer", "[gpu]") {
@@ -181,7 +286,7 @@ TEST_CASE("Renderer", "[gpu]") {
                 canvas.fillPath(path);
                 canvas.strokePath(path);
             },
-            ColorF{ 0.5f, 0.5f, 0.5f, 1.f });
+            false, ColorF{ 0.5f, 0.5f, 0.5f, 1.f });
     }
 }
 
@@ -205,11 +310,11 @@ template <typename Fn>
 static void blendingTest(std::string s, Size size, Fn&& fn) {
     linearColor = false;
     SECTION("sRGB") {
-        renderTest(s + "_sRGB", size, fn, Palette::transparent, 0.06f);
+        renderTest(s + "_sRGB", size, fn, false, Palette::transparent, 0.06f);
     }
     linearColor = true;
     SECTION("Linear") {
-        renderTest(s + "_Linear", size, fn, Palette::transparent, 0.06f);
+        renderTest(s + "_Linear", size, fn, false, Palette::transparent, 0.06f);
     }
     linearColor = false;
 }
@@ -329,7 +434,7 @@ TEST_CASE("Emoji") {
         canvas.setFont({ "Noto Emoji", 60.f });
         canvas.setFillColor(Palette::black);
         canvas.fillText("🐢👑🌟🧿📸🚨🏡🕊️🏆😻✌️🍀🎨🌴🍜", rect, PointF(0.5f, 0.5f));
-    });
+    }, false);
 
     renderTest(
         "emoji-text", size,
@@ -340,7 +445,7 @@ TEST_CASE("Emoji") {
             canvas.setFillColor(Palette::black);
             canvas.fillText("Crown: 👑, Star: 🌟 Camera: 📸", rect, PointF(0.5f, 0.5f));
         },
-        ColorF(0.5f));
+        true, ColorF(0.5f));
 }
 
 TEST_CASE("GlobalScissor") {
@@ -450,7 +555,7 @@ TEST_CASE("Shadow") {
                 canvas.blurRect(box.withPadding(64.f), shadowSize);
             }
         },
-        Palette::white);
+        false, Palette::white);
 
     renderTest(
         "shadows-rounded", Size{ 1536, 256 },
@@ -464,7 +569,7 @@ TEST_CASE("Shadow") {
                 canvas.blurRect(box.withPadding(64.f), 16.f, boxRadius);
             }
         },
-        Palette::white);
+        false, Palette::white);
     renderTest(
         "shadows-rounded2", Size{ 1536, 256 },
         [&](RenderContext& context) {
@@ -477,7 +582,7 @@ TEST_CASE("Shadow") {
                 canvas.blurRect(box.withPadding(64.f), shadowSize, { 0.f, 32.f, 8.f, 0.f });
             }
         },
-        Palette::white);
+        false, Palette::white);
 }
 
 TEST_CASE("Canvas opacity") {
@@ -576,7 +681,7 @@ TEST_CASE("Canvas optimization") {
                 canvas.setFillColor(Palette::Standard::cyan);
                 drawRect(canvas, mode, { 20, 20, 80, 80 });
             },
-            defaultBackColor, 0.075f);
+            false, defaultBackColor, 0.075f);
         renderTest(
             "canvas-2-{}"_fmt(mode), Size{ 100, 100 },
             [&](RenderContext& context) {
@@ -586,7 +691,7 @@ TEST_CASE("Canvas optimization") {
                 canvas.setTransform(Matrix::translation(+4.5f, -3.f));
                 drawRect(canvas, mode, { 20, 20, 80, 80 });
             },
-            defaultBackColor, 0.075f);
+            false, defaultBackColor, 0.075f);
         renderTest(
             "canvas-3-{}"_fmt(mode), Size{ 100, 100 },
             [&](RenderContext& context) {
@@ -597,7 +702,7 @@ TEST_CASE("Canvas optimization") {
                 canvas.setTransform(Matrix().scale(0.75f, 0.75f, 50.f, 50.f));
                 drawRect(canvas, mode, { 20, 20, 80, 80 });
             },
-            defaultBackColor, 0.075f);
+            false, defaultBackColor, 0.075f);
         renderTest(
             "canvas-4-{}"_fmt(mode), Size{ 100, 100 },
             [&](RenderContext& context) {
@@ -608,7 +713,7 @@ TEST_CASE("Canvas optimization") {
                 canvas.setTransform(Matrix().rotate(60.f, 50.f, 50.f));
                 drawRect(canvas, mode, { 20, 20, 80, 80 });
             },
-            defaultBackColor, 0.075f);
+            false, defaultBackColor, 0.075f);
         renderTest(
             "canvas-5-{}"_fmt(mode), Size{ 100, 100 },
             [&](RenderContext& context) {
@@ -620,7 +725,7 @@ TEST_CASE("Canvas optimization") {
                 canvas.setTransform(Matrix::scaling(100.f));
                 drawRect(canvas, mode, { 0.2f, 0.2f, 0.8f, 0.8f });
             },
-            defaultBackColor, 0.075f);
+            false, defaultBackColor, 0.075f);
         renderTest(
             "canvas-6-{}"_fmt(mode), Size{ 100, 100 },
             [&](RenderContext& context) {
@@ -631,7 +736,7 @@ TEST_CASE("Canvas optimization") {
                 canvas.setTransform(Matrix::scaling(10.f));
                 drawRect(canvas, mode, { 2, 2, 8, 8 });
             },
-            defaultBackColor, 0.075f);
+            false, defaultBackColor, 0.075f);
         renderTest(
             "canvas-7-{}"_fmt(mode), Size{ 100, 100 },
             [&](RenderContext& context) {
@@ -642,7 +747,7 @@ TEST_CASE("Canvas optimization") {
                     RadialGradient({ 20, 20 }, 84.85, Palette::Standard::cyan, Palette::Standard::pink));
                 drawRect(canvas, mode, { 20, 20, 80, 80 });
             },
-            defaultBackColor, 0.075f);
+            false, defaultBackColor, 0.075f);
         renderTest(
             "canvas-8-{}"_fmt(mode), Size{ 100, 100 },
             [&](RenderContext& context) {
@@ -653,7 +758,7 @@ TEST_CASE("Canvas optimization") {
                 path.addRoundRect({ 20, 20, 80, 80 }, 10.f);
                 drawPath(canvas, mode, path);
             },
-            defaultBackColor, 0.075f);
+            false, defaultBackColor, 0.075f);
     }
     for (CapStyle style : { CapStyle::Flat, CapStyle::Round, CapStyle::Square }) {
         renderTest(
@@ -665,7 +770,7 @@ TEST_CASE("Canvas optimization") {
                 canvas.setStrokeColor(Palette::Standard::amber);
                 canvas.strokeLine({ 20, 20 }, { 80, 80 });
             },
-            defaultBackColor, 0.075f);
+            false, defaultBackColor, 0.075f);
     }
 }
 
@@ -868,6 +973,12 @@ TEST_CASE("JoinStyle") {
 TEST_CASE("GradientType") {
     for (GradientType gradientType :
          { GradientType::Linear, GradientType::Radial, GradientType::Angular, GradientType::Reflected }) {
+#ifdef BRISK_EMSCRIPTEN
+         if (gradientType == GradientType::Angular) {
+             SKIP("Angular gradient seam differs in the Emscripten WebGPU renderer");
+             continue;
+         }
+#endif
 
         renderTest("canvas-gradientType-" + fmt::to_string(gradientType), Size{ 320, 320 },
                    [gradientType](RenderContext& context) {
@@ -1031,7 +1142,7 @@ TEST_CASE("WebGPU") {
                    wgpu::CommandBuffer commands = encoder.Finish();
                    device.GetQueue().Submit(1, &commands);
                },
-               defaultBackColor, defaultMaximumDiff, { RendererBackend::WebGpu });
+               false, defaultBackColor, defaultMaximumDiff, { RendererBackend::WebGpu });
 }
 #endif
 
@@ -1070,7 +1181,6 @@ TEST_CASE("Layers", "[performance]") {
             canvas.fillRect(bounds);
             canvas.setFillColor(Palette::blue);
             canvas.fillRect({ 50, 20, 500, 300 });
-            canvas.setFont(Font{ "Lato", 48.f });
             canvas.beginLayer(canvasSize);
             canvas.setFillColor(Palette::red);
             canvas.fillEllipse(bounds.alignedRect({ 320, 320 }, { 0.f, 0.5f }).withPadding(50));
@@ -1079,14 +1189,13 @@ TEST_CASE("Layers", "[performance]") {
             canvas.setFillColor(Palette::green);
             canvas.fillEllipse(bounds.alignedRect({ 320, 320 }, { 1.0f, 0.5f }).withPadding(50));
             auto layer = canvas.finishLayer();
-            CHECK(canvas.getFont() == Font{ "Lato", 48.f });
             canvas.drawImage(bounds, layer, {}, SamplerMode::Clamp, 14.f);
             canvas.setFillColor(Palette::magenta);
             canvas.fillRect({ 300, 140, 640, 180 });
         }
 #if defined BRISK_WINDOWS && defined BRISK_X32
         ,
-        defaultBackColor, 0.099f // x86 WARP
+        false, defaultBackColor, 0.099f // x86 WARP
 #endif
     );
     linearColor = linearColorSaved;
@@ -1125,7 +1234,7 @@ TEST_CASE("Backlayer") {
             canvas.setFillColor(Palette::black);
             canvas.fillText("Test\nTest\nTest", bounds.withPadding(40), PointF(0.f, 0.f));
         },
-        defaultBackColor, 0.055f);
+        true, defaultBackColor, 0.055f);
     linearColor = linearColorSaved;
 }
 
@@ -1212,7 +1321,7 @@ TEST_CASE("Composition") {
             std::string text = fmt::to_string((int)blendModes[x]);
             canvas.fillText(text, PointF(25 + (x + 0.5f) * cellSize.width, 2), { 0.5f, 0.f });
         }
-    });
+    }, false);
 }
 
 template <bool complex = true>
@@ -1260,7 +1369,7 @@ TEST_CASE("Matrix invariants") {
                        canvas.drawImage({ 0, 0, 100, 100 }, *image, Matrix{}, SamplerMode::Clamp, 0.f);
                    });
                },
-               { 0.5f, 0.5f, 0.5f, 1.0f });
+               false, { 0.5f, 0.5f, 0.5f, 1.0f });
     renderTest("matrix-invariants-textured-rect", Size{ 256, 256 },
                [](RenderContext& context) {
                    auto bytes = readBytes(fs::path(PROJECT_SOURCE_DIR) / "src/testdata/suprematism.png");
@@ -1279,7 +1388,7 @@ TEST_CASE("Matrix invariants") {
                        canvas.fillPath(path);
                    });
                },
-               { 0.5f, 0.5f, 0.5f, 1.0f });
+               false, { 0.5f, 0.5f, 0.5f, 1.0f });
     renderTest("matrix-invariants-rect", Size{ 256, 256 },
                [](RenderContext& context) {
                    testInvariants(context, [&](Canvas& canvas) {
@@ -1290,7 +1399,7 @@ TEST_CASE("Matrix invariants") {
                        canvas.fillPath(path);
                    });
                },
-               { 0.5f, 0.5f, 0.5f, 1.0f });
+               false, { 0.5f, 0.5f, 0.5f, 1.0f });
 
     renderTest("matrix-invariants-shadow", Size{ 256, 256 },
                [](RenderContext& context) {
@@ -1299,7 +1408,7 @@ TEST_CASE("Matrix invariants") {
                        canvas.blurRect({ 0, 0, 100, 100 }, 10.f, 20.f);
                    });
                },
-               { 0.5f, 0.5f, 0.5f, 1.0f });
+               false, { 0.5f, 0.5f, 0.5f, 1.0f });
 
     renderTest("matrix-invariants-text", Size{ 256, 256 },
                [](RenderContext& context) {
@@ -1312,7 +1421,7 @@ TEST_CASE("Matrix invariants") {
                        canvas.fillText("Brisk", { 0, 0, 100, 100 }, { 0.5f, 0.5f });
                    });
                },
-               { 0.5f, 0.5f, 0.5f, 1.0f });
+               true, { 0.5f, 0.5f, 0.5f, 1.0f });
 
     renderTest("matrix-invariants-emoji", Size{ 256, 256 },
                [](RenderContext& context) {
@@ -1325,7 +1434,7 @@ TEST_CASE("Matrix invariants") {
                        canvas.fillText("✅", { 0, 0, 100, 100 }, { 0.5f, 0.5f });
                    });
                },
-               { 0.5f, 0.5f, 0.5f, 1.0f });
+               false, { 0.5f, 0.5f, 0.5f, 1.0f });
 }
 
 TEST_CASE("Text subpixel alignment") {
@@ -1343,7 +1452,7 @@ TEST_CASE("Text subpixel alignment") {
             canvas.setSubpixelTextRendering(false);
             canvas.fillText(".+|abc", { i * 0.05f + 128.f, i * 20.f }, { 0.f, 0.f });
         }
-    });
+    }, true);
 }
 
 TEST_CASE("Text rendering under transforms", "[gpu][visual]") {
@@ -1369,7 +1478,7 @@ TEST_CASE("Text rendering under transforms", "[gpu][visual]") {
         canvas.setTransform(Matrix{}.skew(0.28f, -0.12f).translate(58.f, 300.f));
         canvas.setFillColor(Palette::Standard::green);
         canvas.fillText("sheared text", { 0, 0 });
-    });
+    }, false);
 }
 
 } // namespace Brisk

@@ -198,7 +198,7 @@ void InputQueue::handleFocusEvents(Event& e) {
         Rc<Widget> previousFocused = focused.lock();
         std::vector<Rc<Widget>> tabList;
         for (const std::weak_ptr<Widget>& w : this->tabList) {
-            if (auto sh = w.lock(); sh && !sh->isDisabled())
+            if (auto sh = w.lock(); sh && (!sh->isDisabled() || sh == previousFocused))
                 tabList.push_back(std::move(sh));
         }
 
@@ -252,24 +252,27 @@ void InputQueue::handleFocusEvents(Event& e) {
         }
         if (changeFocus && end != begin) {
             int step = end > begin ? 1 : -1;
-            if (index == -1 || index == end)
-                index = begin;
-            else {
-                int found = begin;
-                for (int i = index + step; i != end; i += step) {
-                    bool match = tabList[i]->m_tabGroupId == tabGroupId;
-                    if (!match_group)
-                        match = !match;
-                    if (match) {
+            int found = -1;
+            int start = (index == -1 || index == end) ? begin : index + step;
+            for (int i = start; i != end; i += step) {
+                bool match = tabList[i]->m_tabGroupId == tabGroupId;
+                if (!match_group)
+                    match = !match;
+                if (!tabList[i]->isDisabled() && (index == -1 || match)) {
+                    found = i;
+                    break;
+                }
+            }
+            if (found == -1) {
+                for (int i = begin; i != end; i += step) {
+                    if (!tabList[i]->isDisabled()) {
                         found = i;
                         break;
                     }
                 }
-                index = found;
             }
-            BRISK_ASSERT(index >= 0);
-            BRISK_ASSERT(index < tabList.size());
-            setFocus(tabList[index], true);
+            if (found != -1)
+                setFocus(tabList[found], true);
         }
     }
 }
@@ -493,6 +496,7 @@ bool InputQueue::processEvent(Event e) {
     case EventType::MouseEntered:
     case EventType::MouseExited:
     case EventType::MouseYWheel:
+    case EventType::MouseXWheel:
     case EventType::MouseDoubleClicked:
     case EventType::MouseTripleClicked:
         setLastMouseEvent(*e.as<EventMouse>());

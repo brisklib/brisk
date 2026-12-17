@@ -20,6 +20,11 @@
  */
 #include <catch2/catch_all.hpp>
 
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdio>
+
 #include <brisk/core/Reflection.hpp>
 #include <brisk/graphics/ColorSpace.hpp>
 
@@ -168,6 +173,23 @@ TEST_CASE("ColorSpaces") {
                                                                               ColorConversionMode::Nearest)),
                Catch::Matchers::ColorWithinMatcher(
                    Trichromatic{ 0.79200876, 0.52818274, 0., ColorSpace::sRGBGamma }));
+}
+
+TEST_CASE("ColorConversionClampKeepsSignedAndCircularComponents") {
+    // Signed Lab-like axes must not be clamped to zero.
+    CHECK_THAT((Trichromatic{ 50., -20., 30., ColorSpace::OKLAB }.convert(ColorSpace::OKLAB,
+                                                                          ColorConversionMode::Clamp)),
+               Catch::Matchers::ColorWithinMatcher(Trichromatic{ 50., -20., 30., ColorSpace::OKLAB }));
+    CHECK_THAT((Trichromatic{ 50., -20., -30., ColorSpace::CIELAB }.convert(ColorSpace::CIELAB,
+                                                                            ColorConversionMode::Clamp)),
+               Catch::Matchers::ColorWithinMatcher(Trichromatic{ 50., -20., -30., ColorSpace::CIELAB }));
+    // Chroma cannot be negative; hue wraps into [0, 360).
+    CHECK_THAT((Trichromatic{ 50., -5., 30., ColorSpace::OKLCH }.convert(ColorSpace::OKLCH,
+                                                                         ColorConversionMode::Clamp)),
+               Catch::Matchers::ColorWithinMatcher(Trichromatic{ 50., 0., 30., ColorSpace::OKLCH }));
+    CHECK_THAT((Trichromatic{ 50., 20., -30., ColorSpace::OKLCH }.convert(ColorSpace::OKLCH,
+                                                                          ColorConversionMode::Clamp)),
+               Catch::Matchers::ColorWithinMatcher(Trichromatic{ 50., 20., 330., ColorSpace::OKLCH }));
 }
 
 TEST_CASE("Colorspace Gradients") {

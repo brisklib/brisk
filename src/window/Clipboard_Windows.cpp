@@ -29,12 +29,21 @@ namespace Brisk {
 Clipboard::Format Clipboard::textFormat = CF_UNICODETEXT;
 
 static bool setClipboardData(Clipboard::Format format, const Bytes& bytes) {
-    HGLOBAL mem     = GlobalAlloc(GMEM_MOVEABLE, bytes.size());
-    uint8_t* locked = (uint8_t*)GlobalLock(mem);
-    memcpy(locked, bytes.data(), bytes.size());
-    GlobalUnlock(mem);
-    if (SetClipboardData(format, mem) == NULL)
+    HGLOBAL mem     = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, bytes.empty() ? 1 : bytes.size());
+    if (!mem)
         return false;
+    uint8_t* locked = (uint8_t*)GlobalLock(mem);
+    if (!locked) {
+        GlobalFree(mem);
+        return false;
+    }
+    if (!bytes.empty())
+        memcpy(locked, bytes.data(), bytes.size());
+    GlobalUnlock(mem);
+    if (SetClipboardData(format, mem) == NULL) {
+        GlobalFree(mem);
+        return false;
+    }
     return true;
 }
 
@@ -64,8 +73,8 @@ static std::string fromNulTerminatedWString(BytesView text) {
         return {};
     std::wstring content(text.size_bytes() / 2, ' ');
     memcpy(content.data(), text.data(), content.size() * 2);
-    if (content.back() == 0)
-        content.resize(content.size() - 1);
+    if (auto nul = content.find(L'\0'); nul != std::wstring::npos)
+        content.resize(nul);
     return wcsToUtf8(content);
 }
 

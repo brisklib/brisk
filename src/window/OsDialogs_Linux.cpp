@@ -19,6 +19,8 @@
  * license. For commercial licensing options, please visit: https://brisklib.com
  */
 #define BRISK_ALLOW_OS_HEADERS 1
+#include <sys/wait.h>
+
 #include <brisk/core/Localization.hpp>
 #include <brisk/core/Text.hpp>
 #include <brisk/core/internal/Expected.hpp>
@@ -33,7 +35,7 @@ static std::pair<std::string, int> execCommand(const std::string& cmd) {
     std::string result;
     FILE* pipe = popen(cmd.c_str(), "r");
     if (!pipe) {
-        return { {}, INT32_MAX };
+        return { {}, -1 };
     }
     while (fgets(buffer.data(), buffer.size(), pipe) != nullptr) {
         result += buffer.data();
@@ -73,6 +75,9 @@ DialogResult Shell::showDialog(std::string_view title, std::string_view message,
         }
     }
 
+    if (localizedLabels.empty())
+        return DialogResult::Other;
+
     // Determine dialog type
     std::string dialogType;
     switch (type) {
@@ -96,16 +101,17 @@ DialogResult Shell::showDialog(std::string_view title, std::string_view message,
 
     // Execute the command
     std::pair<std::string, int> result = execCommand(command);
-    if (result.second == INT32_MAX) {
+    if (result.second == -1 || !WIFEXITED(result.second))
         return DialogResult::Other;
-    }
 
     std::string resultBtn = trim(result.first);
-    if (resultBtn.empty()) {
-        return localizedLabels.front().second;
-    } else {
+    if (!resultBtn.empty())
         return keyToValue(localizedLabels, resultBtn).value_or(DialogResult::Other);
-    }
+    if (WEXITSTATUS(result.second) == 0)
+        return localizedLabels.front().second;
+    if (WEXITSTATUS(result.second) == 1)
+        return DialogResult::Cancel;
+    return DialogResult::Other;
 }
 
 void Shell::openURLInBrowser(std::string_view url) {

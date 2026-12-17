@@ -48,6 +48,10 @@ if (MSVC)
     add_link_options($<$<NOT:$<CONFIG:Debug>>:-OPT:REF> $<$<NOT:$<CONFIG:Debug>>:-OPT:ICF>)
 endif ()
 
+if (CMAKE_GENERATOR MATCHES "^(Ninja.*|.*Makefiles( JOM)?)$")
+    add_compile_options($<$<CXX_COMPILER_ID:MSVC>:/cgthreads1>)
+endif ()
+
 get_directory_property(BRISK_PARENT_DIR PARENT_DIRECTORY)
 if (NOT BRISK_PARENT_DIR)
     set(BRISK_STANDALONE TRUE)
@@ -61,7 +65,7 @@ if (DEBUG_CMAKE)
     endforeach ()
 endif ()
 
-option(BRISK_LTO ON "Use Link Time Optimization in Release builds")
+option(BRISK_LTO "Use Link Time Optimization in Release builds" OFF)
 option(BRISK_BROTLI "Enable Brotli compression" ON)
 cmake_dependent_option(BRISK_WEBGPU "Enable WebGPU" OFF "WIN32" ON)
 cmake_dependent_option(BRISK_D3D11 "Enable D3D11 backend (Windows only)" ON "WIN32" OFF)
@@ -85,7 +89,7 @@ if (NOT BRISK_D3D11 AND NOT BRISK_WEBGPU)
     message(FATAL_ERROR "Either BRISK_D3D11 or BRISK_WEBGPU must be defined, or both")
 endif ()
 
-if (CMAKE_SOURCE_DIR STREQUAL PROJECT_SOURCE_DIR)
+if (CMAKE_SOURCE_DIR STREQUAL PROJECT_SOURCE_DIR AND NOT EMSCRIPTEN)
     set(TESTS_AND_EXAMPLES ON)
 else ()
     set(TESTS_AND_EXAMPLES OFF)
@@ -134,7 +138,9 @@ set(DEPS_DIR
     "${VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}"
     CACHE STRING "DEPS_DIR")
 
-if (WIN32)
+if (EMSCRIPTEN)
+    set(PLATFORM_SPECIFIC_CPP "_Emscripten.cpp")
+elseif (WIN32)
     set(PLATFORM_SPECIFIC_CPP "_Windows.cpp")
 elseif (APPLE)
     set(PLATFORM_SPECIFIC_CPP "_Darwin.mm")
@@ -209,6 +215,8 @@ if (BRISK_TESTS)
     file(GLOB TESTS_WIDGETS ${CMAKE_CURRENT_SOURCE_DIR}/src/widgets/*_test.cpp)
 
     enable_testing()
+
+    add_test(NAME cmake_triplet_selection COMMAND ${CMAKE_COMMAND} -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/test_triplet.cmake)
 
     add_autotests(core SOURCES ${TESTS_CORE} LIBRARIES brisk-core)
     add_autotests(network SOURCES ${TESTS_NETWORK} LIBRARIES brisk-network)

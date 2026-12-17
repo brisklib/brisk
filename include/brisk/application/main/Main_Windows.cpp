@@ -26,6 +26,7 @@
 
 #include <windows.h>
 
+#include <brisk/application/Args.hpp>
 #include <brisk/core/App.hpp>
 #include <brisk/core/Encoding.hpp>
 #include <brisk/core/Log.hpp>
@@ -40,7 +41,7 @@ LPWSTR winCmdLine = nullptr;
 
 namespace Brisk {
 std::vector<std::string> args;
-std::map<std::string, std::string> environment;
+std::map<std::string, std::string, std::less<>> environment;
 std::vector<std::string> environmentPath;
 } // namespace Brisk
 
@@ -49,6 +50,10 @@ using namespace Brisk;
 static void parseCommandLine() {
     int argc       = 0;
     wchar_t** argv = CommandLineToArgvW(winCmdLine, &argc);
+    if (!argv) {
+        args.clear();
+        return;
+    }
     args.resize(argc);
     for (size_t i = 0; i < argc; ++i) {
         args[i] = Brisk::wcsToUtf8(std::wstring_view(argv[i]));
@@ -65,6 +70,8 @@ static std::wstring getEnvLine(wchar_t*& envPack) {
 }
 
 static void collectEnvironment() {
+    environment.clear();
+    environmentPath.clear();
     wchar_t* envPack = GetEnvironmentStringsW();
     if (envPack == nullptr)
         return;
@@ -78,8 +85,11 @@ static void collectEnvironment() {
             break;
         ++envPtr;
         std::string line = wcsToUtf8(wline);
-        std::string name, value;
-        split(line, "=", name, value);
+        size_t separator = line.find('=', line.starts_with('=') ? 1 : 0);
+        if (separator == std::string::npos)
+            continue;
+        std::string name  = line.substr(0, separator);
+        std::string value = line.substr(separator + 1);
         if (lowerCase(name) == "path") {
             environmentPath = toStrings(split(value, ";"));
         }
@@ -102,9 +112,9 @@ void startup(int /* argc */, char** /* argv */) {
     collectEnvironment();
 }
 
-void startup(void* moduleHandle, wchar_t* cmdLine) {
+void startup(void* moduleHandle, wchar_t* /* cmdLine */) {
     winInstance = static_cast<HINSTANCE>(moduleHandle);
-    winCmdLine  = cmdLine;
+    winCmdLine  = GetCommandLineW();
     startup(0, nullptr);
 }
 

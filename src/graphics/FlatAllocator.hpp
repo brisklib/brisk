@@ -72,6 +72,8 @@ public:
     }
 
     bool canAllocate(size_type size) {
+        if (size > null() - (alignment - 1))
+            return false;
         size = alignUp(size, alignment);
         for (size_t i = 0; i < m_freeList.size(); i++) {
             if (m_freeList[i].size >= size) {
@@ -82,6 +84,8 @@ public:
     }
 
     offset_type allocate(size_type size) {
+        if (size > null() - (alignment - 1))
+            return null();
         size = alignUp(size, alignment);
         if constexpr (policy == FlatAllocatorPolicy::AllocateFirst) {
             for (size_t i = 0; i < m_freeList.size(); i++) {

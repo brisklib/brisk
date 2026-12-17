@@ -1,6 +1,6 @@
 name: Build and Test
 
-on: 
+on:
   push:
     tags:
       - '**'
@@ -20,23 +20,35 @@ env:
 
 jobs:
   deps-linux:
+    concurrency:
+      group: brisk-dependency-uploads-${{matrix.triplet}}
+      queue: max
     strategy:
       fail-fast: false
       matrix:
-        triplet: ["x64-linux"]
-    runs-on: ubuntu-24.04
+        include:
+        - triplet: x64-linux
+          runner: ubuntu-22.04
+        - triplet: arm64-linux
+          runner: ubuntu-22.04-arm
+    runs-on: ${{matrix.runner}}
     env:
       VCPKG_DEFAULT_TRIPLET: ${{matrix.triplet}}
       VCPKG_DEFAULT_HOST_TRIPLET: ${{matrix.triplet}}
     steps:
     - name: Install prerequisites
       run: |
-        sudo apt-get update && sudo apt-get install -y ninja-build mesa-vulkan-drivers vulkan-tools wget xorg-dev libgl-dev libgl1-mesa-dev libvulkan-dev autoconf autoconf-archive libxrandr-dev libxinerama-dev libxcursor-dev mesa-common-dev libx11-xcb-dev libwayland-dev libxkbcommon-dev
+        sudo apt-get update && sudo apt-get install -y gcc-12 g++-12 ninja-build mesa-vulkan-drivers vulkan-tools wget xorg-dev libgl-dev libgl1-mesa-dev libvulkan-dev autoconf autoconf-archive libxrandr-dev libxinerama-dev libxcursor-dev mesa-common-dev libx11-xcb-dev libwayland-dev libxkbcommon-dev
+        wget -O - https://apt.llvm.org/llvm.sh | sudo bash -s - 19
+        sudo update-alternatives --install /usr/bin/cc cc /usr/bin/clang-19 100
+        sudo update-alternatives --install /usr/bin/c++ c++ /usr/bin/clang++-19 100
+        sudo update-alternatives --set cc /usr/bin/clang-19
+        sudo update-alternatives --set c++ /usr/bin/clang++-19
     - name: Checkout
       uses: actions/checkout@v7
     - name: Vcpkg
       shell: bash
-      env:        
+      env:
         TMPDIR: ${{runner.temp}}
       run: |
         cmake -P upload-deps.cmake
@@ -50,6 +62,9 @@ jobs:
           /usr/local/share/vcpkg/buildtrees
 
   deps-windows:
+    concurrency:
+      group: brisk-dependency-uploads-${{matrix.triplet}}
+      queue: max
     strategy:
       fail-fast: false
       matrix:
@@ -84,6 +99,9 @@ jobs:
           C:/vcpkg/buildtrees
 
   deps-macos:
+    concurrency:
+      group: brisk-dependency-uploads-macos
+      queue: max
     runs-on: macos-latest
     env:
       VCPKG_ROOT: /usr/local/share/vcpkg
@@ -94,7 +112,7 @@ jobs:
     - name: Checkout
       uses: actions/checkout@v7
     - name: Hash
-      run: |        
+      run: |
         hash=$(cmake -DDEP_HASH_SILENT=ON -P cmake/dep-hash.cmake)
         hash=${hash:3}
         echo "HASH=$hash" >> $GITHUB_ENV
@@ -179,8 +197,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        triplet: ["x64-linux"]
-    runs-on: ubuntu-24.04
+        include:
+        - triplet: x64-linux
+          runner: ubuntu-22.04
+        - triplet: arm64-linux
+          runner: ubuntu-22.04-arm
+    runs-on: ${{matrix.runner}}
     needs: deps-linux
     env:
       VCPKG_DEFAULT_TRIPLET: ${{matrix.triplet}}
@@ -257,25 +279,33 @@ jobs:
         path: |
           Brisk-*.tar.xz
 
-  ubuntu-ninja-clang-x86_64:
-    runs-on: ubuntu-24.04
+  ubuntu-ninja-clang:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+        - triplet: x64-linux
+          runner: ubuntu-24.04
+        - triplet: arm64-linux
+          runner: ubuntu-24.04-arm
+    runs-on: ${{matrix.runner}}
     needs: deps-linux
     env:
-      VCPKG_DEFAULT_TRIPLET: x64-linux
-      VCPKG_DEFAULT_HOST_TRIPLET: x64-linux
+      VCPKG_DEFAULT_TRIPLET: ${{matrix.triplet}}
+      VCPKG_DEFAULT_HOST_TRIPLET: ${{matrix.triplet}}
     steps:
     - name: Checkout
       uses: actions/checkout@v7
     - name: Install prerequisites
       run: |
         sudo apt-get update && sudo apt-get install -y ninja-build mesa-vulkan-drivers vulkan-tools wget xorg-dev libgl-dev libgl1-mesa-dev libvulkan-dev autoconf autoconf-archive libxrandr-dev libxinerama-dev libxcursor-dev mesa-common-dev libx11-xcb-dev libwayland-dev libxkbcommon-dev
-        wget -O - https://apt.llvm.org/llvm.sh | sudo bash -s - 19
+        wget -O - https://apt.llvm.org/llvm.sh | sudo bash -s - 22
     - name: Acquire dependencies
       run: |
         cmake -DDEP_BUILD=OFF -P acquire-deps.cmake
     - name: Configure
       run: |
-        cmake -GNinja -S . -B build -DCMAKE_INSTALL_PREFIX=dist -DVCPKG_MANIFEST_MODE=OFF -DVCPKG_INSTALLED_DIR=vcpkg_installed -DCMAKE_TOOLCHAIN_FILE=$VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake -DBRISK_LOG_TO_STDERR=ON -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_CXX_COMPILER=clang++-19 -DCMAKE_C_COMPILER=clang-19
+        cmake -GNinja -S . -B build -DCMAKE_INSTALL_PREFIX=dist -DVCPKG_MANIFEST_MODE=OFF -DVCPKG_INSTALLED_DIR=vcpkg_installed -DCMAKE_TOOLCHAIN_FILE=$VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake -DBRISK_LOG_TO_STDERR=ON -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_CXX_COMPILER=clang++-22 -DCMAKE_C_COMPILER=clang-22
     - name: Build
       run: |
         cmake --build build
@@ -286,12 +316,59 @@ jobs:
       if: failure()
       uses: actions/upload-artifact@v7
       with:
-        name: test-artifacts-${{github.job}}
+        name: test-artifacts-${{github.job}}-${{matrix.triplet}}
         retention-days: 10
         path: |
           build/visualTest
           build/*.log
 
+  emscripten-ubuntu:
+    runs-on: ubuntu-24.04
+    env:
+      VCPKG_INSTALLATION_ROOT: ${{github.workspace}}/vcpkg
+    steps:
+    - name: Install prerequisites
+      run: |
+        sudo apt-get update && sudo apt-get install -y ninja-build autoconf autoconf-archive
+    - name: Checkout
+      uses: actions/checkout@v7
+    - name: Setup Emscripten
+      uses: mymindstorm/setup-emsdk@v14
+      with:
+        version: 7.0.5
+        actions-cache-folder: emsdk-cache
+    - name: Setup Node
+      uses: actions/setup-node@v4
+      with:
+        node-version: 22
+    - name: Vcpkg
+      run: |
+        git clone https://github.com/microsoft/vcpkg.git "$VCPKG_INSTALLATION_ROOT"
+        "$VCPKG_INSTALLATION_ROOT/bootstrap-vcpkg.sh" -disableMetrics
+    - name: Configure
+      run: |
+        cmake -GNinja -S . -B build -DCMAKE_TOOLCHAIN_FILE=$VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake -DVCPKG_TARGET_TRIPLET=wasm32-emscripten -DVCPKG_HOST_TRIPLET=x64-linux -DVCPKG_OVERLAY_TRIPLETS=${{github.workspace}}/cmake/triplets -DVCPKG_MANIFEST_MODE=ON -DBRISK_TESTS=ON -DBRISK_EXAMPLES=OFF -DBRISK_LTO=OFF -DCMAKE_BUILD_TYPE=Release
+    - name: Build
+      run: |
+        cmake --build build
+    - name: Install test browser
+      working-directory: scripts/emscripten
+      run: |
+        npm install
+        npx playwright install --with-deps chromium
+    - name: Test
+      working-directory: scripts/emscripten
+      run: |
+        node run-tests.mjs "${{github.workspace}}/build" "${{github.workspace}}/build/visualTest-emscripten"
+    - name: Upload test artifacts
+      if: failure()
+      uses: actions/upload-artifact@v7
+      with:
+        name: test-artifacts-${{github.job}}
+        retention-days: 10
+        path: |
+          build/visualTest-emscripten
+          build/*.log
   ubuntu-make-gcc-x86_64:
     runs-on: ubuntu-24.04
     needs: deps-linux
@@ -537,8 +614,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        triplet: ["x64-linux"]
-    runs-on: ubuntu-24.04
+        include:
+        - triplet: x64-linux
+          runner: ubuntu-24.04
+        - triplet: arm64-linux
+          runner: ubuntu-24.04-arm
+    runs-on: ${{matrix.runner}}
     needs: build-linux
     steps:
     - name: Install prerequisites
@@ -648,7 +729,8 @@ jobs:
         - x64-windows-static
         - x86-windows-static
         - arm64-windows-static
-    runs-on: windows-2022
+        runner: [windows-2022, windows-2025-vs2026]
+    runs-on: ${{matrix.runner}}
     needs: build-windows
     steps:
     - name: Download artifacts
@@ -669,7 +751,7 @@ jobs:
         path: repo
     - name: Configure
       run: >
-        cmake -G"Visual Studio 17 2022"
+        cmake -G"${{ matrix.runner == 'windows-2022' && 'Visual Studio 17 2022' || 'Visual Studio 18 2026' }}"
         -A ${{ startsWith(matrix.triplet, 'x86-') && 'Win32' || (startsWith(matrix.triplet, 'arm64-') && 'ARM64' || 'x64') }}
         -S repo/examples/showcase
         -B build
@@ -685,7 +767,7 @@ jobs:
     - name: Upload usage artifacts
       uses: actions/upload-artifact@v7
       with:
-        name: showcase-${{matrix.triplet}}
+        name: showcase-${{matrix.triplet}}-${{matrix.runner}}
         retention-days: 30
         path: |
           build/RelWithDebInfo/showcase.exe

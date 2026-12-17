@@ -67,6 +67,47 @@ TEST_CASE("Rasterizer: Rasterize empty path 2") {
 using Internal::Patch;
 using Internal::PatchData;
 
+TEST_CASE("Rasterizer: knob ring and selected arc", "[widget-geometry]") {
+    const float offset = GENERATE(0.f, 24.f);
+    const float normalized = GENERATE(0.25f, 0.5f, 1.f);
+    CAPTURE(offset, normalized);
+    const RectangleF rect{ offset + 12.f, 12.f, offset + 92.f, 92.f };
+    const PointF center = rect.center().round();
+    const float radius = rect.shortestSide() * 0.5f;
+    CHECK(center.x == offset + 52.f);
+    CHECK(center.y == 52.f);
+    CHECK(radius == 40.f);
+
+    Path ring;
+    ring.addCircle(center.x, center.y, radius);
+    ring.addCircle(center.x, center.y, radius * 0.6f, Path::Direction::CCW);
+    CHECK(ring.boundingBoxApprox() == RectangleF{ offset + 12.f, 12.f, offset + 92.f, 92.f });
+    CHECK(ring.isClosed());
+    const PreparedPath2 ringRaster(ring);
+    CHECK(!ringRaster.empty());
+    CHECK(ringRaster.patchBounds() == Rectangle{ int(offset) + 12, 12, int(offset) + 92, 92 });
+    const PreparedPath2 ringProbe(RectangleF{ offset + 18.f, 50.f, offset + 22.f, 54.f }, false);
+    const PreparedPath2 holeProbe(RectangleF{ offset + 50.f, 50.f, offset + 54.f, 54.f }, false);
+    CHECK(!PreparedPath::pathOp(MaskOp::And, ringRaster, ringProbe).empty());
+    CHECK(PreparedPath::pathOp(MaskOp::And, ringRaster, holeProbe).empty());
+
+    Path arc;
+    const float sweep = 270.f * normalized;
+    arc.arcTo(center.alignedRect(Size(radius * 2), PointF(0.5f, 0.5f)), -135.f, -sweep, true);
+    arc.arcTo(center.alignedRect(Size(radius * 2 * 0.6f), PointF(0.5f, 0.5f)), -135.f - sweep,
+              sweep, false);
+    arc.close();
+    CHECK(arc.isClosed());
+    CHECK(!PreparedPath2(arc).empty());
+    const RectangleF bounds = arc.boundingBoxApprox();
+    CHECK(bounds.x1 >= offset + 11.f);
+    CHECK(bounds.y1 >= 11.f);
+    CHECK(bounds.x2 <= offset + 93.f);
+    CHECK(bounds.y2 <= 93.f);
+    CHECK(bounds.width() > 0.f);
+    CHECK(bounds.height() > 0.f);
+}
+
 TEST_CASE("Rasterizer: Rasterize path with rectangle") {
     Path path;
     path.addRect({ 0, 0, 4, 4 });

@@ -1353,7 +1353,7 @@ protected:
     void animationFrame();
     virtual void onAnimationFrame();
 
-    virtual void revealChild(Widget*);
+    virtual void revealRect(Rectangle rect);
     void updateGeometry(HitTestMap::State& state);
     bool setChildrenOffset(Point newOffset);
     SizeF measuredDimensions() const noexcept;

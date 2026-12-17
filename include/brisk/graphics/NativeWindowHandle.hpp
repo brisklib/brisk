@@ -17,7 +17,7 @@
  *
  * If you do not wish to be bound by the GPL-2.0+ license, you must purchase a commercial
  * license. For commercial licensing options, please visit: https://brisklib.com
- */                                                                                                          \
+ */
 #pragma once
 
 #include <brisk/core/Brisk.h>
@@ -50,6 +50,13 @@ struct NativeWindowHandle {
     explicit operator bool() const noexcept {
         return static_cast<bool>(ptr);
     }
+
+#ifdef BRISK_EMSCRIPTEN
+    // The selector has static storage duration and identifies the WebGPU canvas.
+    const char* canvasSelector() const noexcept {
+        return static_cast<const char*>(ptr);
+    }
+#endif
 
 #ifdef BRISK_ALLOW_OS_HEADERS
 #ifdef BRISK_WINDOWS
