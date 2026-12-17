@@ -69,6 +69,51 @@ TEST_CASE("Wheel events dispatch both axes") {
     CHECK_FALSE(window.onWheelEvent(0.f, 0.f));
 }
 
+TEST_CASE("Focused paint bounds include the frame despite an offset shadow") {
+    class TestWidget : public Widget {
+    public:
+        using Widget::setRect;
+    };
+    InputQueue queue;
+    WidgetTree tree{ &queue };
+    auto root = rcnew Widget{};
+    auto plain = rcnew TestWidget{};
+    auto shadowed = rcnew TestWidget{};
+    root->append(plain);
+    root->append(shadowed);
+    tree.setViewportRectangle({ 0, 0, 200, 200 });
+    tree.setRoot(root);
+    plain->tabStop = true;
+    shadowed->tabStop = true;
+    plain->setRect({ 40, 40, 80, 80 });
+    shadowed->setRect({ 40, 40, 80, 80 });
+    shadowed->shadowOffset = { 20.f, 0.f };
+    queue.setFocus(plain, true);
+    const Rectangle frameBounds = plain->adjustedRect();
+    queue.setFocus(shadowed, true);
+    CHECK(shadowed->adjustedRect().intersection(frameBounds) == frameBounds);
+}
+
+TEST_CASE("Focused paint bounds cover the scaled focus stroke") {
+    class TestWidget : public Widget {
+    public:
+        using Widget::setRect;
+    };
+    const float savedPixelRatio = pixelRatio();
+    pixelRatio() = 4.f;
+    InputQueue queue;
+    WidgetTree tree{ &queue };
+    auto widget = rcnew TestWidget{};
+    widget->tabStop = true;
+    tree.setViewportRectangle({ 0, 0, 200, 200 });
+    tree.setRoot(widget);
+    widget->setRect({ 40, 40, 80, 80 });
+    queue.setFocus(widget, true);
+    const Rectangle strokeBounds{ 35, 35, 85, 85 };
+    CHECK(widget->adjustedRect().intersection(strokeBounds) == strokeBounds);
+    pixelRatio() = savedPixelRatio;
+}
+
 TEST_CASE("Tab traversal continues from a disabled focused widget") {
     InputQueue queue;
     WidgetTree tree{ &queue };

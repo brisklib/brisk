@@ -115,6 +115,27 @@ static Event mouseRelease(PointF pt) {
     return event;
 }
 
+TEST_CASE("Focus loss invalidates the entire focus frame") {
+    InputQueue input;
+    WidgetTree tree(&input);
+    tree.disableTransitions();
+    OffscreenCanvas offscreen({ 200, 100 }, 1.f, { .subPixelText = false });
+    auto widget = rcnew Widget{ dimensions = { 80, 40 }, tabStop = true };
+    tree.setViewportRectangle({ 0, 0, 200, 100 });
+    tree.setRoot(rcnew Container{ widget });
+    tree.update();
+    input.setFocus(widget, true);
+    tree.update();
+    const Rectangle focusedRect = widget->adjustedRect();
+    REQUIRE(offscreen.beginPaint());
+    tree.paint(offscreen.canvas(), Palette::transparent, true);
+    REQUIRE(offscreen.endPaint());
+
+    input.resetFocus();
+    REQUIRE(widget->adjustedRect() != focusedRect);
+    CHECK(tree.paintRect().intersection(focusedRect) == focusedRect);
+}
+
 TEST_CASE("PopupButton handles input without a popup") {
     class TestPopupButton : public PopupButton {
     public:

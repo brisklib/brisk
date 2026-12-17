@@ -1690,6 +1690,8 @@ void Widget::toggleState(WidgetState mask, bool on) {
 void Widget::setState(WidgetState newState) {
     if (newState != m_state) {
         WidgetState savedState = m_state;
+        if ((savedState && WidgetState::KeyFocused) && !(newState && WidgetState::KeyFocused))
+            invalidate();
         bindings->assign(m_state, newState);
         stateChanged(savedState, newState);
     }
@@ -2605,12 +2607,13 @@ Rectangle Widget::hintRect() const noexcept {
 }
 
 Rectangle Widget::adjustedRect() const noexcept {
-    float shadowSize = m_shadowSize.current;
+    Rectangle result = adjustForShadowSize(m_rect, m_shadowSize.current, scalePixels(m_shadowOffset.current),
+                                           scalePixels(m_shadowSpread.current));
     if (isKeyFocused()) {
-        shadowSize = std::max(shadowSize, dp(focusFrameRange.max));
+        const float focusMargin = dp(focusFrameRange.max + focusFrameWidth * 0.5f) + 1.f;
+        result = result.union_(RectangleF(m_rect).withMargin(focusMargin).roundOutward());
     }
-    return adjustForShadowSize(m_rect, shadowSize, scalePixels(m_shadowOffset.current),
-                               scalePixels(m_shadowSpread.current));
+    return result;
 }
 
 Rectangle Widget::adjustedHintRect() const noexcept {
