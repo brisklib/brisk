@@ -211,7 +211,7 @@ jobs:
     - name: Install prerequisites
       run: |
         sudo apt-get update && sudo apt-get install -y ninja-build mesa-vulkan-drivers vulkan-tools wget xorg-dev libgl-dev libgl1-mesa-dev libvulkan-dev autoconf autoconf-archive libxrandr-dev libxinerama-dev libxcursor-dev mesa-common-dev libx11-xcb-dev libwayland-dev libxkbcommon-dev
-        wget -O - https://apt.llvm.org/llvm.sh | sudo bash -s - 22
+        wget -O - https://apt.llvm.org/llvm.sh | sudo bash -s - 19
     - name: Checkout
       uses: actions/checkout@v7
     - name: Acquire dependencies
@@ -287,7 +287,7 @@ jobs:
         - triplet: x64-linux
           runner: ubuntu-24.04
         - triplet: arm64-linux
-          runner: ubuntu-22.04-arm
+          runner: ubuntu-24.04-arm
     runs-on: ${{matrix.runner}}
     needs: deps-linux
     env:
@@ -305,7 +305,7 @@ jobs:
         cmake -DDEP_BUILD=OFF -P acquire-deps.cmake
     - name: Configure
       run: |
-        cmake -GNinja -S . -B build -DCMAKE_INSTALL_PREFIX=dist -DVCPKG_MANIFEST_MODE=OFF -DVCPKG_INSTALLED_DIR=vcpkg_installed -DCMAKE_TOOLCHAIN_FILE=$VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake -DBRISK_LOG_TO_STDERR=ON -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_CXX_COMPILER=clang++-19 -DCMAKE_C_COMPILER=clang-19
+        cmake -GNinja -S . -B build -DCMAKE_INSTALL_PREFIX=dist -DVCPKG_MANIFEST_MODE=OFF -DVCPKG_INSTALLED_DIR=vcpkg_installed -DCMAKE_TOOLCHAIN_FILE=$VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake -DBRISK_LOG_TO_STDERR=ON -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_CXX_COMPILER=clang++-22 -DCMAKE_C_COMPILER=clang-22
     - name: Build
       run: |
         cmake --build build
@@ -618,7 +618,7 @@ jobs:
         - triplet: x64-linux
           runner: ubuntu-24.04
         - triplet: arm64-linux
-          runner: ubuntu-22.04-arm
+          runner: ubuntu-24.04-arm
     runs-on: ${{matrix.runner}}
     needs: build-linux
     steps:
