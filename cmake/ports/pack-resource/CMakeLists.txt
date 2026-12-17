@@ -2,6 +2,10 @@ cmake_minimum_required(VERSION 3.22)
 
 project(pack_resource)
 
+if (CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND CMAKE_CXX_COMPILER_VERSION VERSION_LESS 12)
+    message(FATAL_ERROR "pack_resource requires GCC 12 or newer; select a newer compiler for the vcpkg triplet.")
+endif ()
+
 if (WIN32)
     set(PLATFORM_SPECIFIC_CPP "_Windows.cpp")
 elseif (APPLE)
