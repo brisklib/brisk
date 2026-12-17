@@ -167,6 +167,9 @@ void RenderEncoderD3d11::batch(std::span<const RenderState> commands, std::span<
 
     Rectangle frameRect                        = Rectangle({}, m_frameSize);
     Rectangle currentClipRect                  = noClipRect;
+    size_t currentConstantBatch                = static_cast<size_t>(-1);
+    bool scissorSet                            = false;
+    bool texturesSet                           = false;
 
     for (size_t i = 0; i < commands.size(); ++i) {
         auto& cmd             = commands[i];
@@ -175,12 +178,15 @@ void RenderEncoderD3d11::batch(std::span<const RenderState> commands, std::span<
             continue;
 
         [[maybe_unused]] size_t offsetInBatch = i % maxCommandsInBatch;
-        if (i % maxCommandsInBatch == 0) {
-            updateConstantBuffer(
-                std::span{ commands.data() + i, std::min(maxCommandsInBatch, commands.size() - i) });
+        size_t batchStart = i - offsetInBatch;
+        if (batchStart != currentConstantBatch) {
+            updateConstantBuffer(std::span{ commands.data() + batchStart,
+                                           std::min(maxCommandsInBatch, commands.size() - batchStart) });
+            currentConstantBatch = batchStart;
         }
 
-        if (cmd.sourceImage != savedSourceTexture || cmd.backImage != savedBackTexture) {
+        if (!texturesSet || cmd.sourceImage != savedSourceTexture || cmd.backImage != savedBackTexture) {
+            texturesSet                                = true;
             savedSourceTexture                         = cmd.sourceImage;
             savedBackTexture                           = cmd.backImage;
             ID3D11ShaderResourceView* resourceViews[2] = { nullptr };
@@ -194,10 +200,11 @@ void RenderEncoderD3d11::batch(std::span<const RenderState> commands, std::span<
             context->PSSetShaderResources(10, 2, resourceViews);
         }
 
-        if (i == 0 || clampedRect != currentClipRect) {
+        if (!scissorSet || clampedRect != currentClipRect) {
             CD3D11_RECT d3d11Rect(clampedRect.x1, clampedRect.y1, clampedRect.x2, clampedRect.y2);
             context->RSSetScissorRects(1, &d3d11Rect);
             currentClipRect = clampedRect;
+            scissorSet      = true;
         }
 
         ID3D11Buffer* const cbuffers[1] = { m_constantBuffer.Get() };
@@ -456,8 +463,10 @@ RenderEncoderD3d11::FrameTiming::FrameTiming(uint64_t frameId, ID3D11Device* dev
 std::optional<std::vector<std::chrono::nanoseconds>> RenderEncoderD3d11::FrameTiming::time(
     ID3D11DeviceContext* ctx) {
     BRISK_ASSERT(pending);
-    if (batches.empty())
-        return std::nullopt;
+    if (batches.empty()) {
+        pending = false;
+        return std::vector<std::chrono::nanoseconds>{};
+    }
     auto t = batches.front().time(ctx);
     if (!t) // Return early if not ready
         return std::nullopt;

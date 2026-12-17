@@ -21,10 +21,19 @@
 #include <catch2/catch_all.hpp>
 
 #include <brisk/graphics/Geometry.hpp>
+#include <brisk/graphics/Pixel.hpp>
 
 #include "Catch2Utils.hpp"
 
 namespace Brisk {
+
+TEST_CASE("16-bit pixel luminance") {
+    using RGB16 = PixelRGB<PixelType::U16>;
+    CHECK(computeY<uint16_t>(0, 65535, 0) == 38469);
+    CHECK(computeY<uint16_t>(65535, 65535, 65535) == 65535);
+    CHECK(cvtPixel<PixelFormat::Greyscale>(RGB16{ 65535, 65535, 65535 }).grey == 65535);
+    CHECK(computeY<int16_t>(-100, -100, -100) == -100);
+}
 
 TEST_CASE("Rectangle basics") {
     CHECK(Rectangle{ 0, 5, 5, 6 }.contains(Point{ 4, 5 }));

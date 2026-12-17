@@ -405,6 +405,7 @@ void RenderEncoderWebGpu::endFrame(DurationCallback callback) {
         timing.resultBuffer.MapAsync(
             wgpu::MapMode::Read, 0, maxTimestamps * sizeof(uint64_t), wgpu::CallbackMode::AllowProcessEvents,
             [](wgpu::MapAsyncStatus status, wgpu::StringView, CallbackData* callbackData) {
+                std::unique_ptr<CallbackData> owner(callbackData);
                 if (auto lk = callbackData->flag.lock(); !lk) {
                     return;
                 }
@@ -427,9 +428,10 @@ void RenderEncoderWebGpu::endFrame(DurationCallback callback) {
                     BRISK_LOG_WARN("Frame {} failed to map: {}", callbackData->frameId, (uint32_t)status);
                 }
                 callbackData->frameTiming->pending = false; // Mark as complete
-                delete callbackData;
             },
             callbackData);
+    } else if (m_device->m_timestampQuerySupported && m_frameTimingIndex < m_frameTiming.size()) {
+        m_frameTiming[m_frameTimingIndex].pending = false;
     }
 }
 

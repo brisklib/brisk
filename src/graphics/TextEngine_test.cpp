@@ -624,6 +624,16 @@ TEST_CASE("segmentParagraphs keeps visible line separators in paragraph content"
     REQUIRE(results[0].second == TL::ParagraphSeparatorKind::None);
 }
 
+TEST_CASE("BiDi iterator clears its current run after exhaustion", "[layout2][bidi]") {
+    TL::BiDiIterator iterator;
+    iterator.setText(U"abc");
+    REQUIRE_FALSE(iterator.nextRun().range.empty());
+    REQUIRE(iterator.currentFragment() == U"abc");
+    REQUIRE(iterator.nextRun().range.empty());
+    CHECK(iterator.currentRun().range.empty());
+    CHECK(iterator.currentFragment().empty());
+}
+
 TEST_CASE("resolveBidi empty paragraph", "[layout2][bidi]") {
     std::vector<std::pair<TL::CodepointRange, TL::BiDiLevel>> runs;
     const TL::DocumentSource emptyDocument(U"");
@@ -2069,6 +2079,20 @@ TEST_CASE("paragraphSeparatorKindCodepoints covers every separator kind", "[layo
     REQUIRE(TL::paragraphSeparatorKindCodepoints(TL::ParagraphSeparatorKind::ParagraphSeparator) == 1);
 }
 
+TEST_CASE("prepareDocument handles empty paragraphs without a font database", "[layout2][document]") {
+    const std::u32string text = U"a\n\n";
+    const TL::FontDef font = makeFont();
+    const std::array fonts{ &font };
+    const std::array<uint32_t, 2> boundaries{ 0, static_cast<uint32_t>(text.size()) };
+    const auto document = TL::prepareDocument(TL::DocumentSource(text), nullptr, fonts,
+                                               TL::BoundaryTable{ boundaries });
+    REQUIRE(document.paragraphs.size() == 3);
+    CHECK(document.glyphs.size() == 1);
+    CHECK(document.glyphs[0].glyphId == 0);
+    CHECK(document.paragraphs[1].emptyLineMetrics.ascent == TL::kZero);
+    CHECK(TL::layoutPreparedDocument(document, {}, TL::fromFloat(100)).lines.size() == 3);
+}
+
 TEST_CASE("prepareDocument stores multiple paragraphs in document-relative flat buffers",
           "[layout2][document]") {
     const std::u32string text = U"one\ntwo\n";
@@ -3036,10 +3060,12 @@ TEST_CASE("GreedyLineBreaker skips unsafe-to-break candidates and overflows unti
     // (as if HarfBuzz had reported it would require reshaping), so the line must keep growing
     // past maxLineWidth until the safe opportunity before 'd' is reached.
     std::vector<TL::LineBreakKind> opportunities(4, kNoBreak);
-    opportunities[1]    = TL::LineBreakKind::NoBreak;    // boundary before 'c' -- HB unsafe
+    opportunities[1]    = TL::LineBreakKind::AllowBreak; // boundary before 'c' -- HB unsafe
     opportunities[2]    = TL::LineBreakKind::AllowBreak; // boundary before 'd' -- safe
+    auto unsafe = advance(TL::fromFloat(10.0f));
+    unsafe.value.unsafeToBreakAfter = true;
     const auto prepared = preparedDocument(U"abcd", std::move(opportunities),
-                                           { advance(TL::fromFloat(10.0f)), advance(TL::fromFloat(10.0f)),
+                                           { advance(TL::fromFloat(10.0f)), unsafe,
                                              advance(TL::fromFloat(10.0f)), advance(TL::fromFloat(10.0f)) });
     const TL::DocumentLayout output = TL::layoutPreparedDocument(prepared, {}, TL::fromFloat(15.0f));
     const auto& lines               = output.lines;

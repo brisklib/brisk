@@ -48,18 +48,22 @@ expected<Bytes, ImageIoError> bmpEncode(Rc<Image> image) {
     if (image->pixelType() != PixelType::U8Gamma) {
         return unexpected(ImageIoError::InvalidFormat);
     }
-    // All pixel formats are supported
+    if (image->pixelFormat() == PixelFormat::Alpha)
+        return unexpected(ImageIoError::InvalidFormat);
     auto r   = image->mapRead();
     int comp = pixelComponents(image->pixelFormat());
-    MemoryStream strm;
-    int result;
-    if (r.byteStride() == r.width() * comp * int(sizeof(stbi_uc))) {
-        result = stbi_write_bmp_to_func(&stbi_write, &strm, image->width(), image->height(), comp, r.data());
-    } else {
-        Bytes tmp(r.memorySize());
-        r.writeTo(tmp);
-        result = stbi_write_bmp_to_func(&stbi_write, &strm, image->width(), image->height(), comp, tmp.data());
+    PixelFormat canonical = componentsToFormat(comp);
+    Bytes tmp;
+    const void* pixels = r.data();
+    if (image->pixelFormat() != canonical || r.byteStride() != r.width() * comp) {
+        tmp.resize(r.memorySize());
+        convertPixels(canonical, { reinterpret_cast<uint8_t*>(tmp.data()), r.width() * comp },
+                      image->pixelFormat(), { reinterpret_cast<const uint8_t*>(r.data()), r.byteStride() },
+                      image->size());
+        pixels = tmp.data();
     }
+    MemoryStream strm;
+    int result = stbi_write_bmp_to_func(&stbi_write, &strm, image->width(), image->height(), comp, pixels);
     if (!result)
         return unexpected(ImageIoError::CodecError);
     return std::move(strm.data());
@@ -77,6 +81,8 @@ static expected<Rc<Image>, ImageIoError> stbiDecode(BytesView bytes, ImageFormat
         return unexpected(ImageIoError::InvalidDestFormat);
     }
     PixelFormat pixelFormat = toPixelFormat(format);
+    if (pixelFormat == PixelFormat::Alpha)
+        return unexpected(ImageIoError::InvalidDestFormat);
     int width, height, comp;
     std::unique_ptr<stbi_uc, stbi_delete> mem(
         stbi_load_from_memory((const uint8_t*)bytes.data(), bytes.size(), &width, &height, &comp,
@@ -90,9 +96,12 @@ static expected<Rc<Image>, ImageIoError> stbiDecode(BytesView bytes, ImageFormat
     PixelFormat fmt = componentsToFormat(comp);
     if (fmt == PixelFormat::Unknown)
         return unexpected(ImageIoError::InvalidFormat);
-    Rc<Image> image = rcnew Image(Size{ width, height }, imageFormat(PixelType::U8Gamma, fmt));
+    if (pixelFormat == PixelFormat::Unknown)
+        pixelFormat = fmt;
+    Rc<Image> image = rcnew Image(Size{ width, height }, imageFormat(PixelType::U8Gamma, pixelFormat));
     auto w          = image->mapWrite();
-    w.readFrom(BytesView{ (const std::byte*)mem.get(), size_t(width * height * comp) });
+    convertPixels(pixelFormat, { reinterpret_cast<uint8_t*>(w.data()), w.byteStride() }, fmt,
+                  { mem.get(), width * comp }, Size{ width, height });
     if (premultiplyAlpha)
         w.premultiplyAlpha();
     return image;

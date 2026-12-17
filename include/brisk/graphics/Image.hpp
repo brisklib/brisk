@@ -227,7 +227,7 @@ struct StridedData {
      * @return Pointer to the first pixel in the specified row.
      */
     T* line(int32_t y) const {
-        return reinterpret_cast<T*>(reinterpret_cast<U8*>(data) + y * byteStride);
+        return reinterpret_cast<T*>(reinterpret_cast<U8*>(data) + static_cast<ptrdiff_t>(y) * byteStride);
     }
 };
 
@@ -393,7 +393,7 @@ struct ImageData {
      * @return Pointer to the first pixel in the specified row.
      */
     T* line(int32_t y) const {
-        return reinterpret_cast<T*>(reinterpret_cast<U8*>(data) + y * byteStride);
+        return reinterpret_cast<T*>(reinterpret_cast<U8*>(data) + static_cast<ptrdiff_t>(y) * byteStride);
     }
 
     /**
@@ -406,7 +406,7 @@ struct ImageData {
      */
     template <typename U = T>
     U* pixel(int32_t x, int32_t y) const {
-        return line(y) + x * components;
+        return line(y) + static_cast<ptrdiff_t>(x) * components;
     }
 
     /**

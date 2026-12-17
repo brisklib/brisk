@@ -248,7 +248,7 @@ struct MatrixOf {
     /**
      * @brief Rotates the matrix by a multiple of 90 degrees.
      *
-     * @param angle The multiple of 90 degrees to rotate (e.g., 90, 180, 270).
+     * @param angle The number of quarter turns (e.g., 1, 2, 3).
      * @return MatrixOf The rotated matrix.
      */
     [[nodiscard]] constexpr MatrixOf rotate90(int angle) const {
@@ -274,7 +274,7 @@ struct MatrixOf {
     /**
      * @brief Rotates the matrix by a multiple of 90 degrees with respect to a point.
      *
-     * @param angle The multiple of 90 degrees to rotate (e.g., 90, 180, 270).
+     * @param angle The number of quarter turns (e.g., 1, 2, 3).
      * @param origin The origin point for rotation.
      * @return MatrixOf The rotated matrix.
      */
@@ -285,7 +285,7 @@ struct MatrixOf {
     /**
      * @brief Rotates the matrix by a multiple of 90 degrees with respect to an origin.
      *
-     * @param angle The multiple of 90 degrees to rotate (e.g., 90, 180, 270).
+     * @param angle The number of quarter turns (e.g., 1, 2, 3).
      * @param originx The x-coordinate of the origin.
      * @param originy The y-coordinate of the origin.
      * @return MatrixOf The rotated matrix.
@@ -382,7 +382,7 @@ struct MatrixOf {
     /**
      * @brief Creates a 90-degree rotation matrix.
      *
-     * @param angle The multiple of 90 degrees (0, 90, 180, or 270).
+     * @param angle The number of quarter turns (e.g., 0, 1, 2, 3).
      * @return MatrixOf The 90-degree rotation matrix.
      */
     [[nodiscard]] static constexpr MatrixOf rotation90(int angle) {

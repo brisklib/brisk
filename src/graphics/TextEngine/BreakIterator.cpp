@@ -239,6 +239,7 @@ const BiDiRun& BiDiIterator::nextRun() {
         nextBreak();
         return run;
     }
+    m_lastBreakPos = end;
     return emptyRun;
 }
 

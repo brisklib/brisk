@@ -90,7 +90,7 @@ int wmain(int argc, wchar_t** argv) {
 
     for (int i = 0; i < sizes.size(); ++i) {
         uint32_t size     = sizes[i];
-        Rc<Image> resized = imageResize(image, Size(size, size), ResizingFilter::Mitchell);
+        Rc<Image> resized = imageResize(image, Size(size, size), ResizingFilter::Mitchell, AlphaMode::Straight);
         ICONDIRENTRY entry;
         entry.bWidth      = static_cast<uint8_t>(size); // wrapping 256 to 0 is ok
         entry.bHeight     = static_cast<uint8_t>(size);

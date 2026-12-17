@@ -89,6 +89,15 @@ TEST_CASE("FlatAllocator(16)") {
 #undef A
 }
 
+TEST_CASE("FlatAllocator rejects sizes that overflow alignment") {
+    using Allocator = FlatAllocator<uint32_t, 16>;
+    Allocator alloc(256);
+    const auto size = std::numeric_limits<uint32_t>::max();
+    CHECK_FALSE(alloc.canAllocate(size));
+    CHECK(alloc.allocate(size) == Allocator::null());
+    CHECK(alloc.stat() == FlatAllocatorStat{ 256, 256, 256, 1 });
+}
+
 TEST_CASE("FlatAllocator(stress-test)") {
     using Allocator = FlatAllocator<>;
     Allocator alloc(1048576);

@@ -705,7 +705,7 @@ struct PreparedDocument {
  * per prepared paragraph.
  *
  * @param document Complete UTF-32 document and document-wide grapheme map.
- * @param fontDatabase Font database retained for later rasterization.
+ * @param fontDatabase Font database retained for later rasterization, or null for missing-glyph output.
  * @param fonts Complete span of font definitions.
  * @param fontBoundaries Document-relative font boundary table.
  * @param baseDirections Empty, one-element, or one-per-paragraph direction policies.

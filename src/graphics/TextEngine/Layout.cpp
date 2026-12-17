@@ -430,6 +430,9 @@ VerticalMetrics getVerticalMetrics(const FontDatabase* fontDatabase, const FontH
 
     const ActiveFont font = fontDatabase->activate(fontHandle);
     hb_font_t* hbFont     = static_cast<hb_font_t*>(font.hbFont);
+    if (hbFont == nullptr) {
+        return {};
+    }
 
     hb_position_t ascender, descender, line_gap;
     hb_ot_metrics_get_position_with_fallback(hbFont, HB_OT_METRICS_TAG_HORIZONTAL_ASCENDER, &ascender);
@@ -1081,8 +1084,9 @@ PreparedDocument prepareDocument(const DocumentSource& document,
                 fontBoundaries.total() == 0
                     ? 0
                     : fontBoundaries.indexOf(std::min(segment.range.min, fontBoundaries.total() - 1));
-            emptyLineMetrics = getVerticalMetrics(result.fontDatabase.get(),
-                                                  result.fontDatabase->resolveFont(*fonts[fontIndex]));
+            const FontHandle handle = result.fontDatabase ? result.fontDatabase->resolveFont(*fonts[fontIndex])
+                                                          : FontHandle{};
+            emptyLineMetrics = getVerticalMetrics(result.fontDatabase.get(), handle);
             if (fonts[fontIndex]->lineHeight > kZero) {
                 const LayoutUnit contentHeight = emptyLineMetrics.ascent - emptyLineMetrics.descent;
                 emptyLineMetrics.lineGap       = fonts[fontIndex]->lineHeight - contentHeight;
@@ -1352,9 +1356,8 @@ void DocumentGreedyLineBreaker::appendGrapheme(RunIndex runIndex, GraphemeIndex 
             m_trailingWhitespaceMass              = kZero;
             m_postCandidateTrailingWhitespaceMass = kZero;
             m_hasCandidate                        = false;
-        } else if (!noWrap &&
-                   (kind == LineBreakKind::AllowBreak ||
-                    (m_allowBreakAnywhere && !m_preparedDocument.graphemes[g - 1].unsafeToBreakAfter))) {
+        } else if (!noWrap && !m_preparedDocument.graphemes[g - 1].unsafeToBreakAfter &&
+                   (kind == LineBreakKind::AllowBreak || m_allowBreakAnywhere)) {
             // Record (overwriting any earlier one) as the latest safe soft-wrap candidate for
             // the still-open line -- greedy wrapping always prefers the rightmost candidate.
             m_hasCandidate                        = true;
@@ -2005,7 +2008,7 @@ void selectionRects(const PreparedDocument& document, const DocumentLayout& layo
 bool rasterize(const ActiveFont& activeFont, const FontHandle& handle, uint32_t glyphId,
                const RasterizationOptions& options,
                function_ref<void(const RasterizedGlyph&, const uint8_t*)> callback) {
-    if (options.horizontalScale <= 0 || !handle || !activeFont.hbFont) {
+    if (options.horizontalScale <= 0 || !handle || !activeFont.hbFont || !activeFont.ftFace) {
         return false;
     }
     FT_Face ftFace = static_cast<FT_Face>(activeFont.ftFace);

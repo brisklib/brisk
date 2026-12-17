@@ -68,9 +68,10 @@ WindowRenderTargetD3d11::WindowRenderTargetD3d11(Rc<RenderDeviceD3d11> device, c
                     m_device->markDeviceLost();
                 return;
             }
-        } else {
-            m_swapChain1->QueryInterface(m_swapChain.ReleaseAndGetAddressOf());
         }
+        hr = m_swapChain1.As(&m_swapChain);
+        if (FAILED(hr))
+            return;
     } else {
         DXGI_SWAP_CHAIN_DESC swapChainDesc{}; // zero-initialize
         swapChainDesc.BufferDesc.Width       = framebufferSize.width;

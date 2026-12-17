@@ -43,8 +43,10 @@ enum class ResizingFilter {
  * @param destination The image to store the resized result. Must be a valid image.
  * @param source The image to be resized. Must be a valid image.
  * @param filter The resizing filter to use. Defaults to ResizingFilter::Default.
+ * @param alphaMode Alpha representation of both images. Defaults to premultiplied.
  */
-void imageResizeTo(Rc<Image> destination, Rc<Image> source, ResizingFilter filter = ResizingFilter::Default);
+void imageResizeTo(Rc<Image> destination, Rc<Image> source, ResizingFilter filter = ResizingFilter::Default,
+                   AlphaMode alphaMode = AlphaMode::Premultiplied);
 
 /**
  * @brief Resizes an image to the specified new size and returns a new image.
@@ -52,12 +54,14 @@ void imageResizeTo(Rc<Image> destination, Rc<Image> source, ResizingFilter filte
  * @param image The image to be resized. Must be a valid image.
  * @param newSize The new size for the resized image.
  * @param filter The resizing filter to use. Defaults to ResizingFilter::Default.
+ * @param alphaMode Alpha representation of the input and output. Defaults to premultiplied.
  * @return A smart pointer to the newly resized image.
  */
 [[nodiscard]] inline Rc<Image> imageResize(Rc<Image> image, Size newSize,
-                                           ResizingFilter filter = ResizingFilter::Default) {
+                                           ResizingFilter filter = ResizingFilter::Default,
+                                           AlphaMode alphaMode = AlphaMode::Premultiplied) {
     Rc<Image> result = rcnew Image(newSize, image->format());
-    imageResizeTo(result, std::move(image), filter);
+    imageResizeTo(result, std::move(image), filter, alphaMode);
     return result;
 }
 

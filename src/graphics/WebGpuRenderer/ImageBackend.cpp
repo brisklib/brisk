@@ -39,11 +39,12 @@ expected<ImageBackendWebGpu*, GpuError> getOrCreateBackend(Rc<RenderDeviceWebGpu
     ImageBackendWebGpu* backend          = static_cast<ImageBackendWebGpu*>(imageBackend);
     if (backend && imageBackend->device()->backend() == RendererBackend::WebGpu)
         return backend;
-    ImageBackendWebGpu* newBackend = new ImageBackendWebGpu(device, image.get(), uploadImage, renderTarget);
-    Internal::setBackend(image, newBackend);
+    auto newBackend = std::make_unique<ImageBackendWebGpu>(device, image.get(), uploadImage, renderTarget);
     if (!newBackend->valid())
         return unexpected(device->valid() ? GpuError::OutOfMemory : GpuError::DeviceLost);
-    return newBackend;
+    auto* result = newBackend.get();
+    Internal::setBackend(image, newBackend.release());
+    return result;
 }
 
 ImageBackendWebGpu::ImageBackendWebGpu(Rc<RenderDeviceWebGpu> device, Image* image, bool uploadImage,
@@ -114,8 +115,8 @@ void ImageBackendWebGpu::readFromGpu(const ImageData<UntypedPixel>& data, Point 
     wgpu::CommandBuffer commands = encoder.Finish();
     m_device->m_device.GetQueue().Submit(1, &commands);
 
-    wgpu::MapAsyncStatus mapResult;
 #ifdef BRISK_EMSCRIPTEN
+    wgpu::MapAsyncStatus mapResult;
     bool done = false;
     buffer.MapAsync(wgpu::MapMode::Read, 0, bufDesc.size, wgpu::CallbackMode::AllowSpontaneous,
                     [&mapResult, &done](wgpu::MapAsyncStatus status, wgpu::StringView) {
@@ -135,20 +136,18 @@ void ImageBackendWebGpu::readFromGpu(const ImageData<UntypedPixel>& data, Point 
         BRISK_LOG_ERROR("WebGPU: mapResult = 0x{:08X}", static_cast<uint32_t>(mapResult));
     }
 #else
+    auto mapResult = std::make_shared<wgpu::MapAsyncStatus>();
     wgpu::FutureWaitInfo future{};
     future.future = buffer.MapAsync(
         wgpu::MapMode::Read, 0, bufDesc.size, wgpu::CallbackMode::AllowProcessEvents,
-        [](wgpu::MapAsyncStatus status, wgpu::StringView msg, wgpu::MapAsyncStatus* userdata) {
-            *userdata = status;
-        },
-        &mapResult);
+        [mapResult](wgpu::MapAsyncStatus status, wgpu::StringView) { *mapResult = status; });
     static bool longTimeout = std::getenv("WGPU_LONG_TIMEOUT");
     auto time               = std::chrono::high_resolution_clock::now();
     //  Timeout is 2 minutes or 5 seconds
     std::chrono::nanoseconds timeout{ longTimeout ? 120'000'000'000 : 5'000'000'000 };
     wgpu::WaitStatus status = m_device->m_instance.WaitAny(1, &future, timeout.count());
     if (status == wgpu::WaitStatus::Success) {
-        if (mapResult == wgpu::MapAsyncStatus::Success) {
+        if (*mapResult == wgpu::MapAsyncStatus::Success) {
             const UntypedPixel* bufferData =
                 reinterpret_cast<const UntypedPixel*>(buffer.GetConstMappedRange(0, bufDesc.size));
             BRISK_ASSERT(bufferData);
@@ -158,7 +157,7 @@ void ImageBackendWebGpu::readFromGpu(const ImageData<UntypedPixel>& data, Point 
             }
             buffer.Unmap();
         } else {
-            BRISK_LOG_ERROR("WebGPU: mapResult = 0x{:08X}", static_cast<uint32_t>(mapResult));
+            BRISK_LOG_ERROR("WebGPU: mapResult = 0x{:08X}", static_cast<uint32_t>(*mapResult));
         }
     } else {
         auto dur = std::chrono::high_resolution_clock::now() - time;

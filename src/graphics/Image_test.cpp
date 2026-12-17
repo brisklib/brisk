@@ -24,6 +24,7 @@
 
 #include <brisk/core/Io.hpp>
 #include <brisk/graphics/Image.hpp>
+#include <brisk/graphics/ImageTransform.hpp>
 
 #include "Catch2Utils.hpp"
 
@@ -69,5 +70,51 @@ TEST_CASE("Image") {
 
     CHECK(Image::create(Size{ std::numeric_limits<int32_t>::max(), std::numeric_limits<int32_t>::max() }) ==
           nullptr);
+}
+TEST_CASE("Image pixel conversion ARGB") {
+    const uint8_t src[] = { 10, 20, 30, 40, 11, 21, 31, 41, 12, 22, 32, 42,
+                            13, 23, 33, 43, 14, 24, 34, 44 };
+    uint8_t argb[20]{};
+    uint8_t roundtrip[20]{};
+    convertPixels(PixelFormat::ARGB, { argb, 20 }, PixelFormat::RGBA, { src, 20 }, { 5, 1 });
+    for (int i = 0; i < 5; ++i) {
+        CHECK(argb[4 * i] == src[4 * i + 3]);
+        CHECK(argb[4 * i + 1] == src[4 * i]);
+        CHECK(argb[4 * i + 2] == src[4 * i + 1]);
+        CHECK(argb[4 * i + 3] == src[4 * i + 2]);
+    }
+    convertPixels(PixelFormat::RGBA, { roundtrip, 20 }, PixelFormat::ARGB, { argb, 20 }, { 5, 1 });
+    CHECK(std::equal(std::begin(src), std::end(src), std::begin(roundtrip)));
+}
+
+TEST_CASE("Image resize straight alpha") {
+    auto src = rcnew Image(Size{ 2, 1 }, ImageFormat::RGBA_U8);
+    {
+        auto w = src->mapWrite();
+        const uint8_t values[] = { 255, 0, 0, 255, 0, 0, 255, 0 };
+        std::memcpy(w.data(), values, sizeof(values));
+    }
+    auto dst = imageResize(src, { 1, 1 }, ResizingFilter::Box, AlphaMode::Straight);
+    auto r = dst->mapRead();
+    const auto* p = reinterpret_cast<const uint8_t*>(r.data());
+    CHECK(p[0] >= 250);
+    CHECK(p[2] <= 5);
+    CHECK(p[3] >= 126);
+    CHECK(p[3] <= 129);
+}
+TEST_CASE("Image resize defaults to premultiplied alpha") {
+    auto src = rcnew Image(Size{ 2, 1 }, ImageFormat::RGBA_U8);
+    {
+        auto w = src->mapWrite();
+        const uint8_t values[] = { 255, 0, 0, 255, 0, 0, 0, 0 };
+        std::memcpy(w.data(), values, sizeof(values));
+    }
+    auto dst = imageResize(src, { 1, 1 }, ResizingFilter::Box);
+    auto r = dst->mapRead();
+    const auto* p = reinterpret_cast<const uint8_t*>(r.data());
+    CHECK(p[0] >= 126);
+    CHECK(p[0] <= 129);
+    CHECK(p[3] >= 126);
+    CHECK(p[3] <= 129);
 }
 } // namespace Brisk
