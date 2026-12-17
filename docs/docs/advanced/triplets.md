@@ -15,7 +15,7 @@ If you're unsure which triplet to choose, these are default used by Brisk:
         Alternatively, use prebuilt dependencies if you need to work with universal binaries.
 
 === "Linux"
-    `x64-linux` (x86\_64)
+    `x64-linux` (x86\_64) or `arm64-linux` (ARM64), depending on the target architecture.
 
 === "Windows"
     `x64-windows-static-md` (x86\_64)
@@ -48,7 +48,7 @@ Brisk is tested and works on the following triplets:
 
 |                           | x86                                      | x64                                      | arm64                                      | uni (arm64, x64)           |
 |---------------------------|------------------------------------------|------------------------------------------|--------------------------------------------|----------------------------|
-| Linux                     | —                                        | :white_check_mark: x64-linux             | :construction:                             | —                          |
+| Linux                     | —                                        | :white_check_mark: x64-linux             | :white_check_mark: arm64-linux             | —                          |
 | macOS                     | —                                        | :white_check_mark: x64-osx               | :white_check_mark: arm64-osx               | :white_check_mark: uni-osx |
 | Windows (static runtime)  | :white_check_mark: x86-windows-static    | :white_check_mark: x64-windows-static    | :white_check_mark: arm64-windows-static    | —                          |
 | Windows (dynamic runtime) | :white_check_mark: x86-windows-static-md | :white_check_mark: x64-windows-static-md | :white_check_mark: arm64-windows-static-md | —                          |

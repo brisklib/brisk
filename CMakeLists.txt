@@ -216,6 +216,8 @@ if (BRISK_TESTS)
 
     enable_testing()
 
+    add_test(NAME cmake_triplet_selection COMMAND ${CMAKE_COMMAND} -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/test_triplet.cmake)
+
     add_autotests(core SOURCES ${TESTS_CORE} LIBRARIES brisk-core)
     add_autotests(network SOURCES ${TESTS_NETWORK} LIBRARIES brisk-network)
     add_autotests(

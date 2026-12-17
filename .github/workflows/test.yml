@@ -1,6 +1,6 @@
 name: Build and Test
 
-on: 
+on:
   push:
     tags:
       - '**'
@@ -20,11 +20,18 @@ env:
 
 jobs:
   deps-linux:
+    concurrency:
+      group: brisk-dependency-uploads-${{matrix.triplet}}
+      queue: max
     strategy:
       fail-fast: false
       matrix:
-        triplet: ["x64-linux"]
-    runs-on: ubuntu-24.04
+        include:
+        - triplet: x64-linux
+          runner: ubuntu-22.04
+        - triplet: arm64-linux
+          runner: ubuntu-22.04-arm
+    runs-on: ${{matrix.runner}}
     env:
       VCPKG_DEFAULT_TRIPLET: ${{matrix.triplet}}
       VCPKG_DEFAULT_HOST_TRIPLET: ${{matrix.triplet}}
@@ -36,7 +43,7 @@ jobs:
       uses: actions/checkout@v7
     - name: Vcpkg
       shell: bash
-      env:        
+      env:
         TMPDIR: ${{runner.temp}}
       run: |
         cmake -P upload-deps.cmake
@@ -50,6 +57,9 @@ jobs:
           /usr/local/share/vcpkg/buildtrees
 
   deps-windows:
+    concurrency:
+      group: brisk-dependency-uploads-${{matrix.triplet}}
+      queue: max
     strategy:
       fail-fast: false
       matrix:
@@ -84,6 +94,9 @@ jobs:
           C:/vcpkg/buildtrees
 
   deps-macos:
+    concurrency:
+      group: brisk-dependency-uploads-macos
+      queue: max
     runs-on: macos-latest
     env:
       VCPKG_ROOT: /usr/local/share/vcpkg
@@ -94,7 +107,7 @@ jobs:
     - name: Checkout
       uses: actions/checkout@v7
     - name: Hash
-      run: |        
+      run: |
         hash=$(cmake -DDEP_HASH_SILENT=ON -P cmake/dep-hash.cmake)
         hash=${hash:3}
         echo "HASH=$hash" >> $GITHUB_ENV
@@ -179,8 +192,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        triplet: ["x64-linux"]
-    runs-on: ubuntu-24.04
+        include:
+        - triplet: x64-linux
+          runner: ubuntu-22.04
+        - triplet: arm64-linux
+          runner: ubuntu-22.04-arm
+    runs-on: ${{matrix.runner}}
     needs: deps-linux
     env:
       VCPKG_DEFAULT_TRIPLET: ${{matrix.triplet}}
@@ -257,12 +274,20 @@ jobs:
         path: |
           Brisk-*.tar.xz
 
-  ubuntu-ninja-clang-x86_64:
-    runs-on: ubuntu-24.04
+  ubuntu-ninja-clang:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+        - triplet: x64-linux
+          runner: ubuntu-24.04
+        - triplet: arm64-linux
+          runner: ubuntu-22.04-arm
+    runs-on: ${{matrix.runner}}
     needs: deps-linux
     env:
-      VCPKG_DEFAULT_TRIPLET: x64-linux
-      VCPKG_DEFAULT_HOST_TRIPLET: x64-linux
+      VCPKG_DEFAULT_TRIPLET: ${{matrix.triplet}}
+      VCPKG_DEFAULT_HOST_TRIPLET: ${{matrix.triplet}}
     steps:
     - name: Checkout
       uses: actions/checkout@v7
@@ -286,7 +311,7 @@ jobs:
       if: failure()
       uses: actions/upload-artifact@v7
       with:
-        name: test-artifacts-${{github.job}}
+        name: test-artifacts-${{github.job}}-${{matrix.triplet}}
         retention-days: 10
         path: |
           build/visualTest
@@ -584,8 +609,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        triplet: ["x64-linux"]
-    runs-on: ubuntu-24.04
+        include:
+        - triplet: x64-linux
+          runner: ubuntu-24.04
+        - triplet: arm64-linux
+          runner: ubuntu-22.04-arm
+    runs-on: ${{matrix.runner}}
     needs: build-linux
     steps:
     - name: Install prerequisites
@@ -695,7 +724,8 @@ jobs:
         - x64-windows-static
         - x86-windows-static
         - arm64-windows-static
-    runs-on: windows-2022
+        runner: [windows-2022, windows-2025-vs2026]
+    runs-on: ${{matrix.runner}}
     needs: build-windows
     steps:
     - name: Download artifacts
@@ -716,7 +746,7 @@ jobs:
         path: repo
     - name: Configure
       run: >
-        cmake -G"Visual Studio 17 2022"
+        cmake -G"${{ matrix.runner == 'windows-2022' && 'Visual Studio 17 2022' || 'Visual Studio 18 2026' }}"
         -A ${{ startsWith(matrix.triplet, 'x86-') && 'Win32' || (startsWith(matrix.triplet, 'arm64-') && 'ARM64' || 'x64') }}
         -S repo/examples/showcase
         -B build
@@ -732,7 +762,7 @@ jobs:
     - name: Upload usage artifacts
       uses: actions/upload-artifact@v7
       with:
-        name: showcase-${{matrix.triplet}}
+        name: showcase-${{matrix.triplet}}-${{matrix.runner}}
         retention-days: 30
         path: |
           build/RelWithDebInfo/showcase.exe

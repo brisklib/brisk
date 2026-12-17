@@ -20,7 +20,17 @@ if (NOT DEFINED VCPKG_TARGET_TRIPLET)
     elseif (APPLE)
         set(VCPKG_TARGET_TRIPLET uni-osx)
     else ()
-        set(VCPKG_TARGET_TRIPLET x64-linux)
+        if (CMAKE_SYSTEM_PROCESSOR)
+            set(_BRISK_LINUX_PROCESSOR "${CMAKE_SYSTEM_PROCESSOR}")
+        else ()
+            cmake_host_system_information(RESULT _BRISK_LINUX_PROCESSOR QUERY OS_PLATFORM)
+        endif ()
+        if (_BRISK_LINUX_PROCESSOR MATCHES "^(aarch64|arm64|ARM64)$")
+            set(VCPKG_TARGET_TRIPLET arm64-linux)
+        else ()
+            set(VCPKG_TARGET_TRIPLET x64-linux)
+        endif ()
+        unset(_BRISK_LINUX_PROCESSOR)
     endif ()
     message(STATUS "VCPKG_TARGET_TRIPLET is not set. The auto-detected triplet is ${VCPKG_TARGET_TRIPLET}")
 endif ()
@@ -32,6 +42,7 @@ endif ()
 set(SUPPORTED_TRIPLETS
     "wasm32-emscripten"
     "x64-linux"
+    "arm64-linux"
     "x64-osx"
     "arm64-osx"
     "uni-osx"
