@@ -23,7 +23,7 @@
 #include <brisk/core/Brisk.h>
 
 #define BRISK_VERSION_MAJOR 0
-#define BRISK_VERSION_MINOR 10
+#define BRISK_VERSION_MINOR 11
 #define BRISK_VERSION_PATCH 0
 #define BRISK_VERSION_METADATA "-beta"
 
