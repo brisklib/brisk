@@ -1,5 +1,82 @@
 # Brisk Changelog
 
+## 0.11.0
+
+### Added
+
+* Emscripten support.
+* ARM64 Linux triplet support with automatic architecture detection.
+* Child window support on macOS.
+* A new text layout engine with right-to-left text handling and soft wrapping options.
+* Text selection, including in the messenger example.
+* Text-to-path conversion.
+* Font hinting settings.
+* Layered rendering and path masks.
+* Porter-Duff compositing.
+* Software rendering support for D3D11 and WebGPU.
+* Animation for resolvable properties.
+* Stylesheet support for derived widget properties.
+* `initial` for resetting properties to their initial values.
+* Invocable functions for setting widget properties.
+* Stack trace logging with cpptrace.
+* A font specimen example.
+* Arithmetic operators for `Length`.
+* Window parent and VSync controls.
+
+### Changed
+
+* Disabled link-time optimization by default; it can be enabled with `BRISK_LTO`.
+* Linux binaries are built on Ubuntu 22.04.
+* Merged the UI and main threads.
+* Updated error handling across core, graphics, and renderers.
+* Removed the ICU dependency and updated other dependencies.
+* Added an ASCII fast path for text shaping.
+* Made font selection deterministic.
+* Refactored fonts and text rendering.
+* Refactored rasterization, clipping, and scissor handling.
+* Compute gradient interpolation in shaders and resize the gradient atlas dynamically.
+* Use box filtering for text and image antialiasing.
+* Use two-pass Gaussian blur.
+* Reduced Brotli codec memory consumption.
+* Refactored property resolution, inheritance, and animations.
+* Changed logging macros to use the `BRISK_` prefix and removed their channel argument.
+* Renamed `GradientType::Angle` to `GradientType::Angular`.
+* Changed `onApplicationClose` from a task queue to callbacks.
+* Changed `Menu` and `PopupBox` to inherit from `Widget`.
+* Refactored window management and I/O APIs.
+* Changed `OpenFileMode` values and removed its bit flag support.
+* Renamed `TypeIDs` to `TypeIds`.
+* Updated switch rendering and widget animation quality.
+
+### Fixed
+
+* Text alignment, horizontal glyph offsets, and HarfBuzz vertical offsets.
+* Emoji rendering and text transform fallback.
+* Avoided querying variation axes on static fonts.
+* Focus rectangle invalidation and tab traversal from disabled widgets.
+* `Widget::replaceChild` and a null dereference in `PopupButton`.
+* Mouse hit testing for rounded corners.
+* Wheel events dispatching both axes.
+* Scrollbar event ordering and context menu event propagation.
+* Mouse state updates after layout changes.
+* List selection and delayed style application.
+* Reveal behavior with non-default z-order.
+* Canvas, graphics, and rasterizer issues.
+* BMP encoding for packed and padded RGB rows.
+* Image format handling, pixel conversion, and alpha-aware resizing.
+* Idle window capture, display information, clipboard, and native dialogs.
+* Child window resizing and movement on macOS.
+* Threading and dynamic library loading.
+* HTML parsing.
+* `openURLInBrowser`.
+* Environment and command-line argument handling.
+* Calculator operand handling.
+* Dashboard crashes.
+* `Range::intersects` and `InclusiveRange`.
+* CMake dependency, resource, and platform configuration issues.
+* Added workaround for MSVC ARM64 compiler bug.
+* MSVC logging macro compatibility.
+
 ## 0.10.0
 
 ### Added
